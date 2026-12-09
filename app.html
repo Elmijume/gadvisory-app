@@ -275,6 +275,13 @@ img { max-width: 100%; }
 .visit-status { margin-left: auto; }
 
 /* ── MODAL / SHEET ───────────────────────────────────────────────── */
+/* Editor de texto a pantalla completa (móvil) */
+#text-editor{position:fixed;inset:0;z-index:3000;background:var(--bg);display:none;flex-direction:column}
+#text-editor.open{display:flex}
+.te-head{display:flex;align-items:center;gap:10px;padding:12px 14px;padding-top:max(12px,env(safe-area-inset-top,0px));background:var(--header);color:#fff}
+.te-title{flex:1;font-weight:600;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.te-done{background:var(--gm);color:#0b1d18;border:0;border-radius:8px;padding:9px 18px;font-weight:700;font-size:14px}
+#te-area{flex:1;width:100%;border:0;outline:0;resize:none;padding:16px;font-size:17px;line-height:1.5;background:var(--surface);color:var(--text);font-family:inherit}
 .modal-bg {
   position: fixed; inset: 0; background: rgba(0,0,0,.45);
   z-index: 100; display: flex; align-items: flex-end; padding: 0;
@@ -472,11 +479,11 @@ img { max-width: 100%; }
         <div class="card-body">
           <div class="field-row">
             <div class="field"><label class="field-label">TM (EPC)</label><input id="pi-tm" type="date" oninput="saveProjNested('hitos','tm',this.value)"></div>
-            <div class="field"><label class="field-label">CAP (EPC)</label><input id="pi-cap" type="date" oninput="saveProjNested('hitos','cap',this.value)"></div>
+            <div class="field"><label class="field-label">Certificado de Aceptación Provisional - CAP (EPC)</label><input id="pi-cap" type="date" oninput="saveProjNested('hitos','cap',this.value)"></div>
           </div>
           <div class="field-row mt-8">
             <div class="field"><label class="field-label">TM (ICE)</label><input id="pi-iceTm" type="date" oninput="saveProjNested('hitos','iceTm',this.value)"></div>
-            <div class="field"><label class="field-label">CAP (ICE)</label><input id="pi-iceCap" type="date" oninput="saveProjNested('hitos','iceCap',this.value)"></div>
+            <div class="field"><label class="field-label">Certificado de Aceptación Provisional - CAP (ICE)</label><input id="pi-iceCap" type="date" oninput="saveProjNested('hitos','iceCap',this.value)"></div>
           </div>
         </div>
       </div>
@@ -677,18 +684,6 @@ img { max-width: 100%; }
         </div>
       </div>
 
-      <!-- Comentarios construcción -->
-      <div class="section" id="vsec-coment-constr">
-        <div class="section-header stripe-vis" onclick="toggleSection('vsec-coment-constr')">
-          <div class="section-dot dot-vis"></div>
-          <div class="section-title">Comentarios Construcción</div>
-          <span class="section-arrow open">▶</span>
-        </div>
-        <div class="section-body" id="vsec-coment-constr-body">
-          <div id="coment-constr-list"><!-- JS --></div>
-        </div>
-      </div>
-
       <!-- Comentarios compras -->
       <div class="section" id="vsec-coment-compras">
         <div class="section-header stripe-vis" onclick="toggleSection('vsec-coment-compras')">
@@ -698,6 +693,18 @@ img { max-width: 100%; }
         </div>
         <div class="section-body" id="vsec-coment-compras-body">
           <div id="coment-compras-list"><!-- JS --></div>
+        </div>
+      </div>
+
+      <!-- Comentarios construcción -->
+      <div class="section" id="vsec-coment-constr">
+        <div class="section-header stripe-vis" onclick="toggleSection('vsec-coment-constr')">
+          <div class="section-dot dot-vis"></div>
+          <div class="section-title">Comentarios Construcción</div>
+          <span class="section-arrow open">▶</span>
+        </div>
+        <div class="section-body" id="vsec-coment-constr-body">
+          <div id="coment-constr-list"><!-- JS --></div>
         </div>
       </div>
 
@@ -743,6 +750,11 @@ img { max-width: 100%; }
 <!-- ╔══════════════════════════════════════════════════════════════╗ -->
 <!-- ║  MODAL: NEW PROJECT                                         ║ -->
 <!-- ╚══════════════════════════════════════════════════════════════╝ -->
+<div id="text-editor" role="dialog" aria-modal="true">
+  <div class="te-head"><span class="te-title" id="te-title"></span><button class="te-done" type="button" onclick="closeTextEditor()">Listo</button></div>
+  <textarea id="te-area" placeholder="Escribe aquí…"></textarea>
+</div>
+
 <div class="modal-bg" id="modal-new-project">
   <div class="modal-sheet">
     <div class="modal-handle"></div>
@@ -30781,12 +30793,23 @@ const PARTIDAS_COMPRAS = [
 const EQUIPOS_TAREAS = [
   {id:'civil',nombre:'Obra civil'},
   {id:'seguridad',nombre:'Seguridad'},
-  {id:'hincas',nombre:'  ↳ Hincas'},
-  {id:'modulos',nombre:'  ↳ Módulos'},
-  {id:'seguidores',nombre:'  ↳ Seguidores'},
+  {id:'hincas',nombre:'Hincas'},
+  {id:'modulos',nombre:'Módulos'},
+  {id:'seguidores',nombre:'Seguidores'},
   {id:'electrico',nombre:'Trabajos eléctricos'},
-  {id:'mt',nombre:'  ↳ Línea MT'},
+  {id:'mt',nombre:'Línea MT'},
 ];
+// Nombres de actividad sin sangrías ni flechas (↳) heredadas de versiones anteriores
+const cleanName = n => String(n==null?'':n).replace(/^[\s\u21B3]+/, '');
+function normalizeVisitNames(v){
+  [ (v.previsita||{}).equipos, (v.envisita||{}).equipos ].forEach(a=>(a||[]).forEach(r=>{ r.nombre = cleanName(r.nombre); }));
+  // Visitas antiguas: los comentarios se guardaron sin el nombre de la partida → se rellena desde la lista
+  const names = (...lists)=>Object.fromEntries(lists.flat().map(p=>[p.id,p.nombre]));
+  const constrN = names(PARTIDAS_CIVIL,PARTIDAS_MEC,PARTIDAS_ELEC), comprasN = names(PARTIDAS_COMPRAS);
+  ((v.envisita||{}).comentariosConstruccion||[]).forEach(r=>{ if(!r.nombre) r.nombre = constrN[r.id]||''; });
+  ((v.envisita||{}).comentariosCompras||[]).forEach(r=>{ if(!r.nombre) r.nombre = comprasN[r.id]||''; });
+  return v;
+}
 const FOTO_CATS = [
   {id:'3.1',nombre:'Accesos'},
   {id:'3.2',nombre:'Vallado'},
@@ -31152,7 +31175,7 @@ async function createVisit(){
     envisita:{
       equipos: EQUIPOS_TAREAS.map(e=>({id:e.id,nombre:e.nombre,subcontratista:'',maquinaria:'',numPersonas:'',ratio:'',comentarios:''})),
       comentariosConstruccion: [...PARTIDAS_CIVIL,...PARTIDAS_MEC,...PARTIDAS_ELEC].map(p=>({id:p.id,nombre:p.nombre,comentarios:''})),
-      comentariosCompras: PARTIDAS_COMPRAS.map(p=>({id:p.id,nombre:p.nombre,fechaEstimadaEntrega:'',comentarios:''})),
+      comentariosCompras: PARTIDAS_COMPRAS.map(p=>({id:p.id,nombre:p.nombre,fechaEstimadaEntrega:'',fechaEntregaReal:'',comentarios:''})),
       fotos: FOTO_CATS.map(c=>({id:c.id,nombre:c.nombre,imagenes:[]})),
       conclusionesPV:'', conclusionesICE:'', conclusionesLegal:''
     },
@@ -31213,8 +31236,9 @@ async function openVisit(id){
       ? old
       : [...PARTIDAS_CIVIL,...PARTIDAS_MEC,...PARTIDAS_ELEC].map(p=>({id:p.id,nombre:p.nombre,comentarios:''}));
   }
-  if(!currentVisit.envisita.comentariosCompras) currentVisit.envisita.comentariosCompras = PARTIDAS_COMPRAS.map(p=>({id:p.id,nombre:p.nombre,fechaEstimadaEntrega:'',comentarios:''}));
+  if(!currentVisit.envisita.comentariosCompras) currentVisit.envisita.comentariosCompras = PARTIDAS_COMPRAS.map(p=>({id:p.id,nombre:p.nombre,fechaEstimadaEntrega:'',fechaEntregaReal:'',comentarios:''}));
   if(!currentVisit.envisita.equipos) currentVisit.envisita.equipos = EQUIPOS_TAREAS.map(e=>({id:e.id,nombre:e.nombre,subcontratista:'',maquinaria:'',numPersonas:'',ratio:'',comentarios:''}));
+  normalizeVisitNames(currentVisit);
   _lastSaveOk = true; _leaveAnyway = false;
   setSaveStatus('idle');
   await loadPhotosForVisit(id);
@@ -31287,7 +31311,7 @@ function renderEquiposPreTable(){
       <td style="min-width:110px;font-size:12px">${esc(r.nombre)}</td>
       <td><input value="${esc(r.subcontratista)}" placeholder="—" oninput="setPreEquipo(${i},'subcontratista',this.value)"></td>
       <td><input value="${esc(r.maquinaria)}" placeholder="—" oninput="setPreEquipo(${i},'maquinaria',this.value)"></td>
-      <td><input type="number" value="${r.numPersonas||''}" oninput="setPreEquipo(${i},'numPersonas',+this.value)" style="width:56px"></td>
+      <td><input type="number" min="0" step="1" inputmode="numeric" value="${r.numPersonas||''}" oninput="setPreEquipo(${i},'numPersonas',+this.value)" style="width:56px"></td>
     </tr>`).join('');
 }
 function setPreEquipo(i,k,v){ currentVisit.previsita.equipos[i][k]=v; }
@@ -31322,9 +31346,9 @@ function renderEquiposEnTable(){
     <tr>
       <td style="min-width:100px;font-size:12px">${esc(r.nombre)}</td>
       <td><input value="${esc(r.subcontratista)}" placeholder="—" oninput="setEnEquipo(${i},'subcontratista',this.value)"></td>
-      <td><input type="number" value="${r.numPersonas||''}" oninput="setEnEquipo(${i},'numPersonas',+this.value)" style="width:52px"></td>
-      <td><input type="number" step="0.1" value="${r.ratio||''}" oninput="setEnEquipo(${i},'ratio',+this.value)" style="width:52px"></td>
-      <td><input value="${esc(r.comentarios)}" placeholder="—" oninput="setEnEquipo(${i},'comentarios',this.value)"></td>
+      <td><input type="number" min="0" step="1" inputmode="numeric" value="${r.numPersonas||''}" oninput="setEnEquipo(${i},'numPersonas',+this.value)" style="width:52px"></td>
+      <td><input type="number" min="0" step="0.1" inputmode="decimal" value="${r.ratio||''}" oninput="setEnEquipo(${i},'ratio',+this.value)" style="width:52px"></td>
+      <td><input class="expandable" value="${esc(r.comentarios)}" placeholder="—" oninput="setEnEquipo(${i},'comentarios',this.value)"></td>
     </tr>`).join('');
 }
 function setEnEquipo(i,k,v){ currentVisit.envisita.equipos[i][k]=v; }
@@ -31343,12 +31367,15 @@ function renderComentCompras(){
   document.getElementById('coment-compras-list').innerHTML = rows.map((r,i)=>`
     <div class="field">
       <label class="field-label">${esc(r.nombre)}</label>
-      <div class="field-row">
-        <div class="field" style="max-width:130px"><label class="field-label" style="font-size:10px">F. Entrega Est.</label>
+      <div class="field-row" style="flex-wrap:wrap">
+        <div class="field" style="max-width:140px"><label class="field-label" style="font-size:10px">Entrega estimada</label>
           <input type="date" value="${r.fechaEstimadaEntrega||''}" oninput="setComentCompra(${i},'fechaEstimadaEntrega',this.value)">
         </div>
-        <div class="field"><textarea rows="2" placeholder="Sin observaciones" oninput="setComentCompra(${i},'comentarios',this.value)">${esc(r.comentarios)}</textarea></div>
+        <div class="field" style="max-width:140px"><label class="field-label" style="font-size:10px">Entrega real</label>
+          <input type="date" value="${r.fechaEntregaReal||''}" oninput="setComentCompra(${i},'fechaEntregaReal',this.value)">
+        </div>
       </div>
+      <div class="field"><textarea rows="2" placeholder="Sin observaciones" oninput="setComentCompra(${i},'comentarios',this.value)">${esc(r.comentarios)}</textarea></div>
     </div>`).join('');
 }
 function setComentCompra(i,k,v){ currentVisit.envisita.comentariosCompras[i][k]=v; }
@@ -31406,6 +31433,57 @@ function setVisitField(k,v){
   if(k==='fecha') document.getElementById('visit-header-date').textContent=formatDate(v);
 }
 function setVisitNested(sec,k,v){ currentVisit[sec][k]=v; }
+
+// Editor ampliado: en pantallas pequeñas, al tocar un campo de comentarios se abre a pantalla completa.
+let _teSrc = null;
+const _isMobileView = () => window.matchMedia('(max-width: 700px)').matches;
+function openTextEditor(src){
+  _teSrc = src;
+  let title = '', el = src;
+  for(let i=0; i<5 && el && !title; i++){
+    el = el.parentElement;
+    const l = el && el.querySelector(':scope > label.field-label');
+    if(l) title = l.textContent.trim();
+  }
+  if(!title){ const tr = src.closest('tr'); if(tr && tr.cells[0]) title = tr.cells[0].textContent.trim(); }
+  document.getElementById('te-title').textContent = title || 'Comentarios';
+  const ta = document.getElementById('te-area');
+  ta.value = src.value;
+  document.getElementById('text-editor').classList.add('open');
+  ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
+}
+function closeTextEditor(){
+  document.getElementById('text-editor').classList.remove('open');
+  if(_teSrc){ _teSrc.blur(); }
+  _teSrc = null;
+}
+document.getElementById('te-area').addEventListener('input', function(){
+  if(!_teSrc) return;
+  _teSrc.value = this.value;
+  _teSrc.dispatchEvent(new Event('input', {bubbles:true})); // activa el guardado y el handler del campo
+});
+document.getElementById('screen-visit').addEventListener('focusin', e=>{
+  const t = e.target;
+  if(_teSrc || !_isMobileView() || !t || !t.matches) return;
+  if(t.matches('textarea, input.expandable')){ t.blur(); openTextEditor(t); }
+});
+
+// Validación de números (se ejecuta en fase de captura, ANTES que el handler del propio campo):
+// no se admiten negativos ni valores por encima del máximo del campo (p. ej. % > 100).
+(function(){
+  const scr = document.getElementById('screen-visit');
+  scr.addEventListener('keydown', e=>{
+    if(e.target && e.target.type==='number' && (e.key==='-' || e.key==='+')) e.preventDefault();
+  }, true);
+  scr.addEventListener('input', e=>{
+    const t = e.target;
+    if(!t || t.type!=='number' || t.value==='') return;
+    const n = parseFloat(t.value); if(isNaN(n)) return;
+    const min = t.min!=='' ? +t.min : 0, max = t.max!=='' ? +t.max : Infinity;
+    if(n < min){ t.value = min; toast('No se admiten valores negativos'); }
+    else if(n > max){ t.value = max; toast('El valor máximo es ' + max); }
+  }, true);
+})();
 
 // Autoguardado: cualquier edición dentro de la pantalla de visita programa un guardado.
 // (Los handlers inline del propio campo se ejecutan antes de que el evento llegue aquí.)
@@ -31523,6 +31601,15 @@ function getConstrComments(v){
     ...(e.comentariosElectrica||[]),
   ];
 }
+// Fecha de entrega para el informe: la real si ya se entregó; si no, la estimada
+function deliveryDateText(v, id, lang, fmt){
+  const c = (((v.envisita||{}).comentariosCompras)||[]).find(x=>x && x.id===id) || {};
+  const pre = (((v.previsita||{}).compras)||[]).find(x=>x && x.id===id) || {};
+  const est = c.fechaEstimadaEntrega || pre.fechaEstimada;
+  if(c.fechaEntregaReal) return fmt(c.fechaEntregaReal) + (lang==='en' ? ' (actual)' : ' (real)');
+  if(est) return fmt(est) + ' (est.)';
+  return '—';
+}
 function commentText(arr, id){
   const hit = (arr||[]).filter(c=>c && c.id===id).map(c=>c.comentarios).find(t=>t && String(t).trim());
   return hit ? String(hit).trim() : '';
@@ -31610,6 +31697,7 @@ async function _buildAndShowReport(p, v){
     supplier: isEN ? 'Supplier' : 'Proveedor',
     pctPurch: isEN ? 'Purchased %' : '% Comprado',
     pctDeliv: isEN ? 'Delivered %' : '% Entregado',
+    delivDate: isEN ? 'Delivery date' : 'Fecha de entrega',
     startDate: isEN ? 'Start' : 'Inicio',
     endDate: isEN ? 'End' : 'Final',
     pctCont: isEN ? 'Contractual %' : '% Contractual',
@@ -31618,7 +31706,7 @@ async function _buildAndShowReport(p, v){
     epcDate: isEN ? 'EPC Contractual' : 'EPC Contractual',
     iceDate: isEN ? 'ICE Contractual' : 'ICE Contractual',
     tm: isEN ? 'Mechanical Completion (MC)' : 'Terminación Mecánica (TM)',
-    cap: isEN ? 'Commercial Availability (CAP)' : 'Disponibilidad Comercial (CAP)',
+    cap: isEN ? 'Provisional Acceptance Certificate (PAC)' : 'Certificado de Aceptación Provisional (CAP)',
     status: isEN ? 'Status' : 'Estado',
     location: isEN ? 'Location' : 'Localización',
     peakPow: isEN ? 'Peak power' : 'Potencia pico',
@@ -31671,6 +31759,7 @@ async function _buildAndShowReport(p, v){
 
   // Helper: comentario por id (los de construcción se leen del formato actual y del antiguo)
   const comText = commentText;
+  normalizeVisitNames(v);
   const constrComments = getConstrComments(v);
 
   // Construction section helper
@@ -31801,11 +31890,12 @@ ${rptTable([T.task, T.people, T.ratio, T.comments],
 
 <h3>${rptEsc(T.s32)}</h3>
 <p class="caption">${rptEsc(T.s32t)}</p>
-${rptTable([T.activity, T.pctPurch, T.pctDeliv, T.comments],
+${rptTable([T.activity, T.pctPurch, T.pctDeliv, T.delivDate, T.comments],
   (v.previsita.compras||[]).map(r=>[
     r.nombre,
     pctText(r.comprasPct, lang),
     pctText(r.entregaPct, lang),
+    deliveryDateText(v, r.id, lang, rptDate),
     comText(v.envisita.comentariosCompras, r.id)
   ])
 )}
@@ -31963,6 +32053,7 @@ async function generateDocx(rd){
   const rD = (d) => d ? new Date(d).toLocaleDateString('es-ES',{day:'2-digit',month:'2-digit',year:'numeric'}) : '—';
   const rP = (n) => pctText(n, lang);
   const comText = commentText;
+  normalizeVisitNames(v);
   const constrComments = getConstrComments(v);
 
   const constrRows = (rows, commentArr) => rows.map(r => [
@@ -32099,8 +32190,8 @@ async function generateDocx(rd){
 
     mkH3(T.s32),
     mkCaption(T.s32t),
-    mkTable([T.activity, T.pctPurch, T.pctDeliv, T.comments],
-      (v.previsita.compras||[]).map(r=>[r.nombre, rP(r.comprasPct), rP(r.entregaPct), comText(v.envisita.comentariosCompras, r.id)])
+    mkTable([T.activity, T.pctPurch, T.pctDeliv, T.delivDate, T.comments],
+      (v.previsita.compras||[]).map(r=>[r.nombre, rP(r.comprasPct), rP(r.entregaPct), deliveryDateText(v, r.id, lang, rD), comText(v.envisita.comentariosCompras, r.id)])
     ),
     mkPara(''),
 
@@ -32303,11 +32394,11 @@ async function seedDemoIfEmpty(){
       equipos:[
         {id:'civil',nombre:'Obra civil',subcontratista:'Excavaciones Norte S.L.',maquinaria:'2 retroexcavadoras, 1 compactadora',numPersonas:12,ingresoObra:'07:30',salidaObra:'17:00'},
         {id:'seguridad',nombre:'Seguridad',subcontratista:'SecurPlant S.L.',maquinaria:'',numPersonas:3,ingresoObra:'07:00',salidaObra:'19:00'},
-        {id:'hincas',nombre:'  ↳ Hincas',subcontratista:'Montajes Solares S.A.',maquinaria:'1 hincadora',numPersonas:2,ingresoObra:'08:00',salidaObra:'17:00'},
-        {id:'modulos',nombre:'  ↳ Módulos',subcontratista:'Montajes Solares S.A.',maquinaria:'',numPersonas:10,ingresoObra:'08:00',salidaObra:'17:00'},
-        {id:'seguidores',nombre:'  ↳ Seguidores',subcontratista:'Soltec',maquinaria:'',numPersonas:20,ingresoObra:'08:00',salidaObra:'17:00'},
+        {id:'hincas',nombre:'Hincas',subcontratista:'Montajes Solares S.A.',maquinaria:'1 hincadora',numPersonas:2,ingresoObra:'08:00',salidaObra:'17:00'},
+        {id:'modulos',nombre:'Módulos',subcontratista:'Montajes Solares S.A.',maquinaria:'',numPersonas:10,ingresoObra:'08:00',salidaObra:'17:00'},
+        {id:'seguidores',nombre:'Seguidores',subcontratista:'Soltec',maquinaria:'',numPersonas:20,ingresoObra:'08:00',salidaObra:'17:00'},
         {id:'electrico',nombre:'Trabajos eléctricos',subcontratista:'Elec Renovables S.L.',maquinaria:'',numPersonas:8,ingresoObra:'08:00',salidaObra:'17:00'},
-        {id:'mt',nombre:'  ↳ Línea MT',subcontratista:'Elec Renovables S.L.',maquinaria:'1 retroexcavadora',numPersonas:4,ingresoObra:'08:00',salidaObra:'17:00'},
+        {id:'mt',nombre:'Línea MT',subcontratista:'Elec Renovables S.L.',maquinaria:'1 retroexcavadora',numPersonas:4,ingresoObra:'08:00',salidaObra:'17:00'},
       ],
       compras:[
         {id:'c1',nombre:'Terreno y accesos',comprasPct:100,entregaPct:80},
@@ -32360,11 +32451,11 @@ async function seedDemoIfEmpty(){
       equipos:[
         {id:'civil',nombre:'Obra civil',maquinaria:'',numPersonas:'',ratio:'',comentarios:''},
         {id:'seguridad',nombre:'Seguridad',maquinaria:'',numPersonas:'',ratio:'',comentarios:''},
-        {id:'hincas',nombre:'  ↳ Hincas',maquinaria:'1 hincadora',numPersonas:2,ratio:'100 hincas/día',comentarios:''},
-        {id:'modulos',nombre:'  ↳ Módulos',maquinaria:'',numPersonas:10,ratio:'100 módulos/persona/día',comentarios:''},
-        {id:'seguidores',nombre:'  ↳ Seguidores',maquinaria:'',numPersonas:20,ratio:'1 tracker/2 personas/día',comentarios:''},
+        {id:'hincas',nombre:'Hincas',maquinaria:'1 hincadora',numPersonas:2,ratio:'100 hincas/día',comentarios:''},
+        {id:'modulos',nombre:'Módulos',maquinaria:'',numPersonas:10,ratio:'100 módulos/persona/día',comentarios:''},
+        {id:'seguidores',nombre:'Seguidores',maquinaria:'',numPersonas:20,ratio:'1 tracker/2 personas/día',comentarios:''},
         {id:'electrico',nombre:'Trabajos eléctricos',maquinaria:'',numPersonas:'',ratio:'',comentarios:''},
-        {id:'mt',nombre:'  ↳ Línea MT',maquinaria:'1 retroexcavadora',numPersonas:4,ratio:'Apertura: 100m/día. Tendido: 200m/día',comentarios:''},
+        {id:'mt',nombre:'Línea MT',maquinaria:'1 retroexcavadora',numPersonas:4,ratio:'Apertura: 100m/día. Tendido: 200m/día',comentarios:''},
       ],
       comentariosCompras:[
         {id:'c1',nombre:'Terreno y accesos',comentarios:''},
