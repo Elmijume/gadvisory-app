@@ -1,4 +1,4 @@
-<title>G-Advisory Obra</title>
+<title>G-Advisory Obra v2</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="manifest" href="data:application/json,{}">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -31218,8 +31218,7 @@ async function openVisit(id){
   _lastSaveOk = true; _leaveAnyway = false;
   setSaveStatus('idle');
   await loadPhotosForVisit(id);
-  // Formato antiguo: mueve fotos incrustadas a documentos aparte y reduce el tamaño de la visita
-  if(await migrateInlinePhotos(currentVisit)) await saveVisit({silent:true});
+  // (Las fotos incrustadas del formato antiguo se siguen viendo; se mueven a documentos aparte al guardar un cambio.)
   renderVisitForm();
   showScreen('visit');
   showVisitTab('pre', document.querySelector('#screen-visit .tab-btn'));
@@ -31242,6 +31241,7 @@ async function _doSaveVisit(opts={}){
   try{
     currentVisit.updatedAt = Date.now();
     // Copia limpia (Firestore rechaza valores undefined)
+    await migrateInlinePhotos(currentVisit); // formato antiguo → fotos en documentos aparte
     const clean = JSON.parse(JSON.stringify(currentVisit));
     await dbPut('visitas', clean);
     ok = true; _lastSaveOk = true;
