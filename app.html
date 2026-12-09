@@ -1,4 +1,4 @@
-<title>G-Advisory Obra v2</title>
+<title>G-Advisory Obra v3</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="manifest" href="data:application/json,{}">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -278,6 +278,12 @@ img { max-width: 100%; }
 /* Editor de texto a pantalla completa (móvil) */
 #text-editor{position:fixed;inset:0;z-index:3000;background:var(--bg);display:none;flex-direction:column}
 #text-editor.open{display:flex}
+.scope-grp{margin-bottom:14px}
+.scope-t{font-weight:700;font-size:12px;letter-spacing:.04em;text-transform:uppercase;opacity:.7;margin-bottom:4px}
+.scope-row{display:flex;align-items:center;gap:10px;padding:7px 0;font-size:14px}
+.scope-row input{width:20px;height:20px;flex:none;margin:0}
+.te-mic{background:transparent;border:1px solid rgba(255,255,255,.45);color:#fff;border-radius:8px;padding:8px 12px;font-size:16px}
+.te-mic.rec{background:#c0392b;border-color:#c0392b}
 .te-head{display:flex;align-items:center;gap:10px;padding:12px 14px;padding-top:max(12px,env(safe-area-inset-top,0px));background:var(--header);color:#fff}
 .te-title{flex:1;font-weight:600;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .te-done{background:var(--gm);color:#0b1d18;border:0;border-radius:8px;padding:9px 18px;font-weight:700;font-size:14px}
@@ -485,6 +491,23 @@ img { max-width: 100%; }
             <div class="field"><label class="field-label">TM (ICE)</label><input id="pi-iceTm" type="date" oninput="saveProjNested('hitos','iceTm',this.value)"></div>
             <div class="field"><label class="field-label">Certificado de Aceptación Provisional - CAP (ICE)</label><input id="pi-iceCap" type="date" oninput="saveProjNested('hitos','iceCap',this.value)"></div>
           </div>
+          <div class="field-row mt-8">
+            <div class="field"><label class="field-label">COD</label><input id="pi-cod" type="date" oninput="saveProjNested('hitos','cod',this.value)"></div>
+            <div class="field"><label class="field-label">COD PPA</label><input id="pi-codPpa" type="date" oninput="saveProjNested('hitos','codPpa',this.value)"></div>
+          </div>
+          <div class="field-row mt-8">
+            <div class="field"><label class="field-label">AAE (Autorización Administrativa de Explotación)</label><input id="pi-aae" type="date" oninput="saveProjNested('hitos','aae',this.value)"></div>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-header">
+          <div class="section-dot dot-pre"></div>
+          <div class="section-title">Alcance del proyecto</div>
+        </div>
+        <div class="card-body">
+          <p class="text-muted text-sm" style="margin:0 0 12px">Desmarca lo que no aplica a este proyecto: desaparece de los formularios y del informe. Marca las infraestructuras de evacuación que sí tiene.</p>
+          <div id="proj-scope"></div>
         </div>
       </div>
     </div>
@@ -621,7 +644,7 @@ img { max-width: 100%; }
         <div class="section-body" id="vsec-civil-body">
           <div class="overflow-x">
             <table class="mini-table">
-              <thead><tr><th>Partida</th><th>Inicio</th><th>Final</th><th>% Cont.</th><th>% Real</th></tr></thead>
+              <thead><tr><th>Partida</th><th>Inicio ctr.</th><th>Final ctr.</th><th>Inicio real</th><th>Final real</th><th>% Cont.</th><th>% Real</th></tr></thead>
               <tbody id="tbody-civil"><!-- JS --></tbody>
             </table>
           </div>
@@ -638,7 +661,7 @@ img { max-width: 100%; }
         <div class="section-body" id="vsec-mec-body">
           <div class="overflow-x">
             <table class="mini-table">
-              <thead><tr><th>Partida</th><th>Inicio</th><th>Final</th><th>% Cont.</th><th>% Real</th></tr></thead>
+              <thead><tr><th>Partida</th><th>Inicio ctr.</th><th>Final ctr.</th><th>Inicio real</th><th>Final real</th><th>% Cont.</th><th>% Real</th></tr></thead>
               <tbody id="tbody-mec"><!-- JS --></tbody>
             </table>
           </div>
@@ -655,8 +678,25 @@ img { max-width: 100%; }
         <div class="section-body" id="vsec-elec-body">
           <div class="overflow-x">
             <table class="mini-table">
-              <thead><tr><th>Partida</th><th>Inicio</th><th>Final</th><th>% Cont.</th><th>% Real</th></tr></thead>
+              <thead><tr><th>Partida</th><th>Inicio ctr.</th><th>Final ctr.</th><th>Inicio real</th><th>Final real</th><th>% Cont.</th><th>% Real</th></tr></thead>
               <tbody id="tbody-elec"><!-- JS --></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Evacuación (CEI) -->
+      <div class="section" id="vsec-evac" style="display:none">
+        <div class="section-header stripe-pre" onclick="toggleSection('vsec-evac')">
+          <div class="section-dot dot-pre"></div>
+          <div class="section-title">Infraestructuras de Evacuación</div>
+          <span class="section-arrow open">▶</span>
+        </div>
+        <div class="section-body" id="vsec-evac-body">
+          <div class="overflow-x">
+            <table class="mini-table">
+              <thead><tr><th>Partida</th><th>Inicio ctr.</th><th>Final ctr.</th><th>Inicio real</th><th>Final real</th><th>% Cont.</th><th>% Real</th></tr></thead>
+              <tbody id="tbody-evac"><!-- JS --></tbody>
             </table>
           </div>
         </div>
@@ -708,6 +748,20 @@ img { max-width: 100%; }
         </div>
       </div>
 
+      <!-- Medioambiente -->
+      <div class="section" id="vsec-medio">
+        <div class="section-header stripe-vis" onclick="toggleSection('vsec-medio')">
+          <div class="section-dot dot-vis"></div>
+          <div class="section-title">Aspectos Medioambientales</div>
+          <span class="section-arrow open">▶</span>
+        </div>
+        <div class="section-body" id="vsec-medio-body">
+          <div class="field"><label class="field-label">Medidas ambientales</label><textarea id="ma-medidas" rows="2" placeholder="Medidas implantadas, seguimiento ambiental…" oninput="setMA('medidas',this.value)"></textarea></div>
+          <div class="field"><label class="field-label">Condicionantes</label><textarea id="ma-cond" rows="2" placeholder="Condicionantes de la DIA / autorizaciones…" oninput="setMA('condicionantes',this.value)"></textarea></div>
+          <div class="field"><label class="field-label">Observaciones</label><textarea id="ma-obs" rows="2" placeholder="Observaciones en la visita…" oninput="setMA('observaciones',this.value)"></textarea></div>
+        </div>
+      </div>
+
       <!-- Fotos -->
       <div class="section" id="vsec-fotos">
         <div class="section-header stripe-vis" onclick="toggleSection('vsec-fotos')">
@@ -728,6 +782,7 @@ img { max-width: 100%; }
           <span class="section-arrow open">▶</span>
         </div>
         <div class="section-body" id="vsec-concl-body">
+          <div id="fg-list" style="margin-bottom:12px"><!-- JS --></div>
           <div class="concl-block">
             <label class="field-label">Planta PV — Estado General</label>
             <textarea id="concl-pv" rows="3" placeholder="Estado de avance general de la planta PV…" oninput="setVisitNested('envisita','conclusionesPV',this.value)"></textarea>
@@ -751,7 +806,7 @@ img { max-width: 100%; }
 <!-- ║  MODAL: NEW PROJECT                                         ║ -->
 <!-- ╚══════════════════════════════════════════════════════════════╝ -->
 <div id="text-editor" role="dialog" aria-modal="true">
-  <div class="te-head"><span class="te-title" id="te-title"></span><button class="te-done" type="button" onclick="closeTextEditor()">Listo</button></div>
+  <div class="te-head"><span class="te-title" id="te-title"></span><button class="te-mic" id="te-mic" type="button" onclick="toggleDictation()" title="Dictar">🎤</button><button class="te-done" type="button" onclick="closeTextEditor()">Listo</button></div>
   <textarea id="te-area" placeholder="Escribe aquí…"></textarea>
 </div>
 
@@ -30750,6 +30805,8 @@ const PARTIDAS_CIVIL = [
   {id:'3.2',nombre:'Vallado perimetral y puertas'},
   {id:'3.3',nombre:'Sistema vigilancia CCTV'},
   {id:'3.4',nombre:'Centro control y mantenimiento'},
+  {id:'3.17',nombre:'Sistema de drenaje'},
+  {id:'3.18',nombre:'Caminos interiores'},
   {id:'3.9',nombre:'Centros de transformación (STS)'},
   {id:'3.10',nombre:'Cableado BT y MT'},
   {id:'3.11',nombre:'SCADA y est. meteorológicas'},
@@ -30811,7 +30868,10 @@ function normalizeVisitNames(v){
   return v;
 }
 const FOTO_CATS = [
+  {id:'P.1',nombre:'Planos y layouts'},
   {id:'3.1',nombre:'Accesos'},
+  {id:'3.17',nombre:'Sistema de drenaje'},
+  {id:'3.18',nombre:'Caminos interiores'},
   {id:'3.2',nombre:'Vallado'},
   {id:'3.3',nombre:'CCTV'},
   {id:'3.5',nombre:'Hincas'},
@@ -30822,7 +30882,64 @@ const FOTO_CATS = [
   {id:'3.10',nombre:'Cableado'},
   {id:'3.11',nombre:'SCADA'},
   {id:'4.2',nombre:'Centro seccionamiento'},
+  {id:'S.1',nombre:'Subestación'},
+  {id:'S.2',nombre:'Punto de conexión'},
 ];
+
+// Infraestructuras de evacuación: cada proyecto activa las que le aplican (Info del proyecto → Alcance)
+const EVAC_ITEMS = [
+  {id:'EV.1',nombre:'Línea de evacuación aérea'},
+  {id:'EV.2',nombre:'Línea de evacuación subterránea'},
+  {id:'EV.3',nombre:'Subestación elevadora'},
+  {id:'EV.4',nombre:'Transformador de potencia'},
+  {id:'EV.5',nombre:'Posición de conexión en la subestación de la red'},
+];
+
+// Hitos garantizados (grp: tabla del informe en la que salen)
+const HITOS_DEF = [
+  {id:'tm',     grp:'epc',   label:'TM (EPC)',  es:'Terminación Mecánica (TM)', en:'Mechanical Completion (MC)'},
+  {id:'cap',    grp:'epc',   label:'CAP (EPC)', es:'Certificado de Aceptación Provisional (CAP)', en:'Provisional Acceptance Certificate (PAC)'},
+  {id:'iceTm',  grp:'ice',   label:'TM (ICE)',  es:'Terminación Mecánica (TM)', en:'Mechanical Completion (MC)'},
+  {id:'iceCap', grp:'ice',   label:'CAP (ICE)', es:'Certificado de Aceptación Provisional (CAP)', en:'Provisional Acceptance Certificate (PAC)'},
+  {id:'cod',    grp:'extra', label:'COD',       es:'Fecha de Operación Comercial (COD)', en:'Commercial Operation Date (COD)'},
+  {id:'codPpa', grp:'extra', label:'COD PPA',   es:'COD del PPA', en:'PPA COD'},
+  {id:'aae',    grp:'extra', label:'AAE',       es:'Autorización Administrativa de Explotación (AAE)', en:'Administrative Operating Authorization (AAE)'},
+];
+
+// ── Alcance del proyecto: qué elementos aplican (para ocultarlos en formularios e informe) ──
+const isNA   = (p,key)=> !!(p && p.noAplica && p.noAplica[key]);   // 'civil:3.1', 'mec:3.5', 'elec:E.1', 'compras:3.5', 'hito:cod'
+const evacOn = (p,id)=>  !!(p && p.evacItems && p.evacItems[id]);
+const constrKindOf = (id)=>
+  PARTIDAS_CIVIL.some(x=>x.id===id) ? 'civil' : PARTIDAS_MEC.some(x=>x.id===id) ? 'mec' :
+  PARTIDAS_ELEC.some(x=>x.id===id) ? 'elec' : EVAC_ITEMS.some(x=>x.id===id) ? 'evac' : '';
+const progKind = {civil:'civil', mecanica:'mec', electrica:'elec', evacuacion:'evac'};
+function rowVisible(p, kind, id){ return kind==='evac' ? evacOn(p,id) : !isNA(p, kind+':'+id); }
+
+// Completa una visita (nueva o antigua) con la estructura de esta versión. Idempotente.
+function ensureVisitStructure(v){
+  v.previsita = v.previsita||{}; v.envisita = v.envisita||{};
+  const mkProg = x=>({id:x.id,nombre:x.nombre,inicioContractual:'',finalContractual:'',inicioReal:'',finalReal:'',pctContractual:'',pctActual:''});
+  const mergeBy = (cur, list, mk)=>{
+    const by = Object.fromEntries((cur||[]).map(r=>[r.id,r]));
+    const out = list.map(x=> by[x.id] ? by[x.id] : mk(x));
+    (cur||[]).forEach(r=>{ if(!list.some(x=>x.id===r.id)) out.push(r); });
+    return out;
+  };
+  [['civil',PARTIDAS_CIVIL],['mecanica',PARTIDAS_MEC],['electrica',PARTIDAS_ELEC],['evacuacion',EVAC_ITEMS]].forEach(([k,list])=>{
+    v.previsita[k] = mergeBy(v.previsita[k], list, mkProg);
+    v.previsita[k].forEach(r=>{ if(r.inicioReal===undefined) r.inicioReal=''; if(r.finalReal===undefined) r.finalReal=''; });
+  });
+  if(v.envisita.comentariosConstruccion){
+    v.envisita.comentariosConstruccion = mergeBy(v.envisita.comentariosConstruccion,
+      [...PARTIDAS_CIVIL,...PARTIDAS_MEC,...PARTIDAS_ELEC,...EVAC_ITEMS], x=>({id:x.id,nombre:x.nombre,comentarios:''}));
+  }
+  v.envisita.fotos = mergeBy(v.envisita.fotos, FOTO_CATS, x=>({id:x.id,nombre:x.nombre,imagenes:[]}));
+  v.envisita.fotos.forEach(c=>{ if(!c.imagenes) c.imagenes=[]; });
+  if(!v.envisita.medioambiente) v.envisita.medioambiente = {medidas:'',condicionantes:'',observaciones:''};
+  v.envisita.fechasGarantizadas = mergeBy(v.envisita.fechasGarantizadas, HITOS_DEF, x=>({id:x.id,estado:'',comentarios:''}));
+  return v;
+}
+
 
 /* ══════════════════════════════════════════════════════════════════
    FIREBASE / FIRESTORE
@@ -31062,6 +31179,10 @@ async function showProjectScreen(id){
   document.getElementById('pi-cap').value=(p.hitos||{}).cap||'';
   document.getElementById('pi-iceTm').value=(p.hitos||{}).iceTm||'';
   document.getElementById('pi-iceCap').value=(p.hitos||{}).iceCap||'';
+  document.getElementById('pi-cod').value=(p.hitos||{}).cod||'';
+  document.getElementById('pi-codPpa').value=(p.hitos||{}).codPpa||'';
+  document.getElementById('pi-aae').value=(p.hitos||{}).aae||'';
+  renderScope(p);
   // fill visits tab
   loadVisitsList(visitas);
   showProjTab('info', document.querySelector('.tab-btn.active'));
@@ -31079,6 +31200,30 @@ async function saveProjNested(obj, field, val){
   if(!p[obj]) p[obj]={};
   p[obj][field] = val; p.updatedAt = Date.now();
   await dbPut('projects', p);
+  currentProject = p;
+}
+
+// ── Alcance del proyecto ──
+function renderScope(p){
+  const el = document.getElementById('proj-scope'); if(!el) return;
+  const chk = (kind,id,label,on)=>`<label class="scope-row"><input type="checkbox" ${on?'checked':''} onchange="setScope('${kind}','${id}',this.checked)"><span>${esc(label)}</span></label>`;
+  const grp = (t,items)=>`<div class="scope-grp"><div class="scope-t">${t}</div>${items}</div>`;
+  const part = (kind,list)=>list.map(x=>chk(kind,x.id,x.id+' '+x.nombre,!isNA(p,kind+':'+x.id))).join('');
+  el.innerHTML =
+    grp('Hitos que se incluyen en el informe', HITOS_DEF.map(h=>chk('hito',h.id,h.label,!isNA(p,'hito:'+h.id))).join('')) +
+    grp('Obra civil', part('civil',PARTIDAS_CIVIL)) +
+    grp('Montaje mecánico', part('mec',PARTIDAS_MEC)) +
+    grp('Montaje eléctrico', part('elec',PARTIDAS_ELEC)) +
+    grp('Infraestructuras de evacuación que aplican', EVAC_ITEMS.map(x=>chk('evac',x.id,x.nombre,evacOn(p,x.id))).join(''));
+}
+async function setScope(kind,id,on){
+  if(!currentProjectId) return;
+  const p = await dbGet('projects', currentProjectId);
+  if(kind==='evac'){ p.evacItems = p.evacItems||{}; if(on) p.evacItems[id]=true; else delete p.evacItems[id]; }
+  else { p.noAplica = p.noAplica||{}; const k=kind+':'+id; if(on) delete p.noAplica[k]; else p.noAplica[k]=true; }
+  p.updatedAt = Date.now();
+  await dbPut('projects', p);
+  currentProject = p;
 }
 
 function loadVisitsList(visitas){
@@ -31181,11 +31326,12 @@ async function createVisit(){
     },
     createdAt: Date.now(), updatedAt: Date.now()
   };
+  ensureVisitStructure(v);
   // Inherit ALL previsita data from last visit
   if(last && last.previsita){
     // Obra civil, mecánica, eléctrica — fechas contractuales y % actuales
-    ['civil','mecanica','electrica'].forEach(sec=>{
-      v.previsita[sec].forEach(row=>{
+    ['civil','mecanica','electrica','evacuacion'].forEach(sec=>{
+      (v.previsita[sec]||[]).forEach(row=>{
         const prev = (last.previsita[sec]||[]).find(r=>r.id===row.id);
         if(prev){
           row.inicioContractual = prev.inicioContractual||'';
@@ -31236,6 +31382,7 @@ async function openVisit(id){
       ? old
       : [...PARTIDAS_CIVIL,...PARTIDAS_MEC,...PARTIDAS_ELEC].map(p=>({id:p.id,nombre:p.nombre,comentarios:''}));
   }
+  ensureVisitStructure(currentVisit);
   if(!currentVisit.envisita.comentariosCompras) currentVisit.envisita.comentariosCompras = PARTIDAS_COMPRAS.map(p=>({id:p.id,nombre:p.nombre,fechaEstimadaEntrega:'',fechaEntregaReal:'',comentarios:''}));
   if(!currentVisit.envisita.equipos) currentVisit.envisita.equipos = EQUIPOS_TAREAS.map(e=>({id:e.id,nombre:e.nombre,subcontratista:'',maquinaria:'',numPersonas:'',ratio:'',comentarios:''}));
   normalizeVisitNames(currentVisit);
@@ -31295,6 +31442,11 @@ function renderVisitForm(){
   renderProgressTable('civil','tbody-civil',v.previsita.civil);
   renderProgressTable('mecanica','tbody-mec',v.previsita.mecanica);
   renderProgressTable('electrica','tbody-elec',v.previsita.electrica);
+  renderProgressTable('evacuacion','tbody-evac',v.previsita.evacuacion||[]);
+  const _ev = document.getElementById('vsec-evac');
+  if(_ev) _ev.style.display = EVAC_ITEMS.some(x=>evacOn(currentProject||{},x.id)) ? '' : 'none';
+  renderMedio();
+  renderFechasGarantizadas();
   renderEquiposEnTable();
   renderComentConstruct();
   renderComentCompras();
@@ -31318,7 +31470,7 @@ function setPreEquipo(i,k,v){ currentVisit.previsita.equipos[i][k]=v; }
 
 function renderComprasTable(){
   const rows = currentVisit.previsita.compras;
-  document.getElementById('tbody-compras-pre').innerHTML = rows.map((r,i)=>`
+  document.getElementById('tbody-compras-pre').innerHTML = rows.map((r,i)=> !compraVisible(currentProject||{},r.id) ? '' : `
     <tr>
       <td style="min-width:100px;font-size:12px">${esc(r.nombre)}</td>
       <td><input type="number" min="0" max="100" value="${r.comprasPct||''}" oninput="setPreCompra(${i},'comprasPct',+this.value)" style="width:56px"></td>
@@ -31329,13 +31481,14 @@ function renderComprasTable(){
 function setPreCompra(i,k,v){ currentVisit.previsita.compras[i][k]=v; }
 
 function renderProgressTable(sec,tbodyId,rows){
-  document.getElementById(tbodyId).innerHTML = rows.map((r,i)=>`
+  const P = currentProject||{}, kind = progKind[sec];
+  const dt = (r,i,k)=>`<td><input type="date" value="${r[k]||''}" oninput="setPreProgress('${sec}',${i},'${k}',this.value)" style="width:110px"></td>`;
+  const nm = (r,i,k)=>`<td><input type="number" min="0" max="100" value="${r[k]||''}" oninput="setPreProgress('${sec}',${i},'${k}',+this.value)" style="width:52px"></td>`;
+  document.getElementById(tbodyId).innerHTML = rows.map((r,i)=> !rowVisible(P,kind,r.id) ? '' : `
     <tr>
       <td style="min-width:100px;font-size:12px">${esc(r.nombre)}</td>
-      <td><input type="date" value="${r.inicioContractual||''}" oninput="setPreProgress('${sec}',${i},'inicioContractual',this.value)" style="width:110px"></td>
-      <td><input type="date" value="${r.finalContractual||''}" oninput="setPreProgress('${sec}',${i},'finalContractual',this.value)" style="width:110px"></td>
-      <td><input type="number" min="0" max="100" value="${r.pctContractual||''}" oninput="setPreProgress('${sec}',${i},'pctContractual',+this.value)" style="width:52px"></td>
-      <td><input type="number" min="0" max="100" value="${r.pctActual||''}" oninput="setPreProgress('${sec}',${i},'pctActual',+this.value)" style="width:52px"></td>
+      ${dt(r,i,'inicioContractual')}${dt(r,i,'finalContractual')}${dt(r,i,'inicioReal')}${dt(r,i,'finalReal')}
+      ${nm(r,i,'pctContractual')}${nm(r,i,'pctActual')}
     </tr>`).join('');
 }
 function setPreProgress(sec,i,k,v){ currentVisit.previsita[sec][i][k]=v; }
@@ -31355,16 +31508,19 @@ function setEnEquipo(i,k,v){ currentVisit.envisita.equipos[i][k]=v; }
 
 function renderComentConstruct(){
   const rows = currentVisit.envisita.comentariosConstruccion;
-  document.getElementById('coment-constr-list').innerHTML = rows.map((r,i)=>`
+  const P = currentProject||{};
+  document.getElementById('coment-constr-list').innerHTML = rows.map((r,i)=>{
+    const k = constrKindOf(r.id); if(k && !rowVisible(P,k,r.id)) return '';
+    return `
     <div class="field"><label class="field-label">${esc(r.nombre)}</label>
       <textarea rows="2" placeholder="Sin observaciones" oninput="setComentConstr(${i},this.value)">${esc(r.comentarios)}</textarea>
-    </div>`).join('');
+    </div>`; }).join('');
 }
 function setComentConstr(i,v){ currentVisit.envisita.comentariosConstruccion[i].comentarios=v; }
 
 function renderComentCompras(){
   const rows = currentVisit.envisita.comentariosCompras;
-  document.getElementById('coment-compras-list').innerHTML = rows.map((r,i)=>`
+  document.getElementById('coment-compras-list').innerHTML = rows.map((r,i)=> !compraVisible(currentProject||{},r.id) ? '' : `
     <div class="field">
       <label class="field-label">${esc(r.nombre)}</label>
       <div class="field-row" style="flex-wrap:wrap">
@@ -31382,7 +31538,10 @@ function setComentCompra(i,k,v){ currentVisit.envisita.comentariosCompras[i][k]=
 
 function renderFotos(){
   const cats = currentVisit.envisita.fotos;
-  document.getElementById('fotos-list').innerHTML = cats.map((cat,ci)=>`
+  const P = currentProject||{};
+  document.getElementById('fotos-list').innerHTML = cats.map((cat,ci)=>{
+    const k = constrKindOf(cat.id); if(k && !rowVisible(P,k,cat.id) && !(cat.imagenes||[]).length) return '';
+    return `
     <div class="field">
       <label class="field-label">${esc(cat.nombre)}</label>
       <div class="photo-grid" id="photogrid-${ci}">
@@ -31393,10 +31552,56 @@ function renderFotos(){
           <span class="photo-add-icon">📷</span><span>Añadir</span>
         </label>
       </div>
-    </div>`).join('');
+    </div>`; }).join('');
 }
 
 function setPhotoTarget(ci){ photoTarget = ci; }
+
+function compraVisible(P,id){ const k = constrKindOf(id); return !k || rowVisible(P,k,id); }
+
+function renderMedio(){
+  const m = currentVisit.envisita.medioambiente || {};
+  document.getElementById('ma-medidas').value = m.medidas||'';
+  document.getElementById('ma-cond').value    = m.condicionantes||'';
+  document.getElementById('ma-obs').value     = m.observaciones||'';
+}
+function setMA(k,v){ currentVisit.envisita.medioambiente = currentVisit.envisita.medioambiente||{}; currentVisit.envisita.medioambiente[k]=v; }
+
+function renderFechasGarantizadas(){
+  const P = currentProject||{}, h = P.hitos||{}, rows = currentVisit.envisita.fechasGarantizadas||[];
+  const opts = [['','— Sin valorar —'],['alcanzable','Alcanzable'],['riesgo','En riesgo'],['no','No alcanzable']];
+  const html = rows.map((r,i)=>{
+    const d = HITOS_DEF.find(x=>x.id===r.id);
+    if(!d || isNA(P,'hito:'+d.id)) return '';
+    const date = h[d.id];
+    if(!date && d.grp==='extra') return '';
+    return `<div class="field"><label class="field-label">${esc(d.label)} — ${date?esc(formatDate(date)):'sin fecha'}</label>
+      <select onchange="setFG(${i},'estado',this.value)">${opts.map(([k,l])=>`<option value="${k}" ${r.estado===k?'selected':''}>${l}</option>`).join('')}</select>
+      <textarea rows="2" placeholder="Comentarios sobre la fecha garantizada…" oninput="setFG(${i},'comentarios',this.value)">${esc(r.comentarios||'')}</textarea></div>`;
+  }).join('');
+  document.getElementById('fg-list').innerHTML = html ? `<div class="scope-t">Fechas garantizadas</div>`+html : '';
+}
+function setFG(i,k,v){ currentVisit.envisita.fechasGarantizadas[i][k]=v; }
+
+// Dictado por voz (Web Speech API): transcribe al cuadro de texto; no guarda audio
+let _rec = null;
+function toggleDictation(){
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if(!SR){ toast('El dictado no está disponible en este navegador'); return; }
+  if(_rec){ _rec.stop(); return; }
+  const ta = document.getElementById('te-area'), btn = document.getElementById('te-mic');
+  const r = new SR(); r.lang = 'es-ES'; r.interimResults = false; r.continuous = true;
+  r.onresult = e=>{
+    let t = '';
+    for(let i=e.resultIndex;i<e.results.length;i++) if(e.results[i].isFinal) t += e.results[i][0].transcript;
+    t = t.trim();
+    if(t){ ta.value += (ta.value && !/\s$/.test(ta.value) ? ' ' : '') + t; ta.dispatchEvent(new Event('input',{bubbles:true})); }
+  };
+  r.onend = ()=>{ _rec = null; btn.classList.remove('rec'); };
+  r.onerror = e=>{ toast('Dictado: ' + (e.error||'error')); };
+  _rec = r; btn.classList.add('rec');
+  try{ r.start(); }catch(e){ _rec=null; btn.classList.remove('rec'); }
+}
 
 document.getElementById('photo-input').addEventListener('change', async function(){
   if(photoTarget===null || !currentVisit) return;
@@ -31453,6 +31658,7 @@ function openTextEditor(src){
   ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
 }
 function closeTextEditor(){
+  if(_rec){ try{ _rec.stop(); }catch(e){} }
   document.getElementById('text-editor').classList.remove('open');
   if(_teSrc){ _teSrc.blur(); }
   _teSrc = null;
@@ -31619,7 +31825,7 @@ function rptEsc(s){ return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt
 
 function rptTable(headers, rows){
   let t = '<table><thead><tr>'+headers.map(h=>`<th>${rptEsc(h)}</th>`).join('')+'</tr></thead><tbody>';
-  rows.forEach(row=>{ t+='<tr>'+row.map(c=>`<td>${rptEsc(String(c||''))}</td>`).join('')+'</tr>'; });
+  rows.forEach(row=>{ t+='<tr>'+row.map(c=>`<td>${rptEsc(String(c||'')).replace(/\n/g,'<br>')}</td>`).join('')+'</tr>'; });
   t+='</tbody></table>';
   return t;
 }
@@ -31643,6 +31849,29 @@ async function generateWordReport(){
   await _buildAndShowReport(p, v);
 }
 
+const ESTADO_FG = {alcanzable:['Alcanzable','Achievable'], riesgo:['En riesgo','At risk'], no:['No alcanzable','Not achievable']};
+function estadoFGText(e,lang){ const x = ESTADO_FG[e]; return x ? (lang==='en'?x[1]:x[0]) : ''; }
+function milestoneRows(p,T,lang,grp,fmt){
+  const h = p.hitos||{};
+  const defs = grp==='epc' ? [['tm',T.tm],['cap',T.cap]] : grp==='ice' ? [['iceTm',T.tm],['iceCap',T.cap]]
+    : HITOS_DEF.filter(d=>d.grp==='extra' && h[d.id]).map(d=>[d.id, lang==='en'?d.en:d.es]);
+  return defs.filter(([id])=>!isNA(p,'hito:'+id)).map(([id,l])=>[l, fmt(h[id])]);
+}
+function fgRows(p,v,lang,fmt){
+  const h = p.hitos||{};
+  return (v.envisita.fechasGarantizadas||[]).map(r=>[HITOS_DEF.find(x=>x.id===r.id), r])
+    .filter(([d,r])=> d && !isNA(p,'hito:'+d.id) && (r.estado || (r.comentarios||'').trim()))
+    .map(([d,r])=>[lang==='en'?d.en:d.es, h[d.id]?fmt(h[d.id]):'—', estadoFGText(r.estado,lang)||'—', r.comentarios||'']);
+}
+function dateWithReal(contr, real, fmt, lang){
+  const c = fmt(contr||'');
+  return real ? c+'\n'+(lang==='en'?'Actual: ':'Real: ')+fmt(real) : c;
+}
+function maBlocks(v){
+  const m = v.envisita.medioambiente||{};
+  return [['medMed','medidas'],['medCond','condicionantes'],['medObs','observaciones']].filter(([,f])=>(m[f]||'').trim()).map(([tk,f])=>[tk,m[f]]);
+}
+
 async function _buildAndShowReport(p, v){
   const h = p.hitos||{};
   const lang = reportLang;
@@ -31661,6 +31890,16 @@ async function _buildAndShowReport(p, v){
     s2t2: isEN ? 'Table 2.2 – Main equipment' : 'Tabla 2.2 – Equipos principales',
     s2t3: isEN ? 'Table 2.3 – PV Plant milestones' : 'Tabla 2.3 – Hitos planta FV',
     s2t4: isEN ? 'Table 2.4 – ICE milestones' : 'Tabla 2.4 – Hitos ICE',
+    s2t5: isEN ? 'Table 2.5 – Other milestones (COD, PPA, AAE)' : 'Tabla 2.5 – Otros hitos (COD, PPA, AAE)',
+    dateCol: isEN ? 'Date' : 'Fecha',
+    statusCol: isEN ? 'Status' : 'Estado',
+    s34: isEN ? '3.4 Environmental aspects' : '3.4 Aspectos medioambientales',
+    medMed: isEN ? 'Environmental measures' : 'Medidas ambientales',
+    medCond: isEN ? 'Conditions' : 'Condicionantes',
+    medObs: isEN ? 'Observations' : 'Observaciones',
+    s4h: isEN ? 'Evacuation infrastructure progress' : 'Progreso de las infraestructuras de evacuación',
+    s4t: isEN ? 'Table 4.1 – Evacuation infrastructure progress' : 'Tabla 4.1 – Progreso de las infraestructuras de evacuación',
+    s5fg: isEN ? 'Guaranteed dates' : 'Fechas garantizadas',
     s3: isEN ? '3. PV PLANT AND PEI CONSTRUCTION STATUS' : '3. ESTADO DE CONSTRUCCIÓN DE LA PLANTA FV Y PEI',
     s31: isEN ? '3.1 Workforce' : '3.1 Personal y maquinaria',
     s31t: isEN ? 'Table 3.2 – Workforce and machinery during visit' : 'Tabla 3.2 – Personal y maquinaria durante la visita',
@@ -31759,16 +31998,19 @@ async function _buildAndShowReport(p, v){
 
   // Helper: comentario por id (los de construcción se leen del formato actual y del antiguo)
   const comText = commentText;
-  normalizeVisitNames(v);
+  normalizeVisitNames(v); ensureVisitStructure(v);
   const constrComments = getConstrComments(v);
 
   // Construction section helper
-  const constrSection = (label, caption, rows, commentArr) =>
-    `<h4>${rptEsc(label)}</h4><p class="caption">${rptEsc(caption)}</p>`+rptTable(
+  const constrSection = (label, caption, rows, commentArr, kind) => {
+    const vis = rows.filter(r=>rowVisible(p,kind,r.id));
+    if(!vis.length) return '';
+    return `<h4>${rptEsc(label)}</h4><p class="caption">${rptEsc(caption)}</p>`+rptTable(
       [T.task, T.startDate, T.endDate, T.pctCont, T.pctActual, T.comments],
-      rows.map(r=>[r.nombre, rptDate(r.inicioContractual), rptDate(r.finalContractual),
+      vis.map(r=>[r.nombre, dateWithReal(r.inicioContractual, r.inicioReal, rptDate, lang), dateWithReal(r.finalContractual, r.finalReal, rptDate, lang),
         pctText(r.pctContractual, lang), pctText(r.pctActual, lang), comText(commentArr,r.id)])
     );
+  };
 
   // Bullet list helper
   const bulletList = (items) => items.length ? '<ul>'+items.map(i=>`<li>${rptEsc(i)}</li>`).join('')+'</ul>' : '';
@@ -31859,17 +32101,9 @@ ${rptTable([T.param, T.value],[
   [T.trackerType, (p.seguidor||{}).tipo||'—'],
 ])}
 
-<h3>${rptEsc(T.s2t3)}</h3>
-${rptTable([T.milestone, T.epcDate],[
-  [T.tm, rptDate(h.tm)],
-  [T.cap, rptDate(h.cap)],
-])}
-
-<h3>${rptEsc(T.s2t4)}</h3>
-${rptTable([T.milestone, T.iceDate],[
-  [T.tm, rptDate(h.iceTm)],
-  [T.cap, rptDate(h.iceCap)],
-])}
+${(()=>{ const r = milestoneRows(p,T,lang,'epc',rptDate); return r.length ? `<h3>${rptEsc(T.s2t3)}</h3>`+rptTable([T.milestone, T.epcDate], r) : ''; })()}
+${(()=>{ const r = milestoneRows(p,T,lang,'ice',rptDate); return r.length ? `<h3>${rptEsc(T.s2t4)}</h3>`+rptTable([T.milestone, T.iceDate], r) : ''; })()}
+${(()=>{ const r = milestoneRows(p,T,lang,'extra',rptDate); return r.length ? `<h3>${rptEsc(T.s2t5)}</h3>`+rptTable([T.milestone, T.dateCol], r) : ''; })()}
 
 <!-- SECTION 3 -->
 <h2>${rptEsc(T.s3)}</h2>
@@ -31901,19 +32135,22 @@ ${rptTable([T.activity, T.pctPurch, T.pctDeliv, T.delivDate, T.comments],
 )}
 
 <h3>${rptEsc(T.s33)}</h3>
-${constrSection(T.s331, T.s331t, v.previsita.civil||[], constrComments)}
-${constrSection(T.s332, T.s332t, v.previsita.mecanica||[], constrComments)}
-${constrSection(T.s333, T.s333t, v.previsita.electrica||[], constrComments)}
+${constrSection(T.s331, T.s331t, v.previsita.civil||[], constrComments, 'civil')}
+${constrSection(T.s332, T.s332t, v.previsita.mecanica||[], constrComments, 'mec')}
+${constrSection(T.s333, T.s333t, v.previsita.electrica||[], constrComments, 'elec')}
+${maBlocks(v).length ? `<h3>${rptEsc(T.s34)}</h3>`+maBlocks(v).map(([tk,txt])=>`<h4>${rptEsc(T[tk])}</h4><p>${rptEsc(txt).replace(/\n/g,'<br>')}</p>`).join('') : ''}
 
 <!-- SECTION 4 -->
 <h2>${rptEsc(T.s4)}</h2>
 <p>${s4text}</p>
+${constrSection(T.s4h, T.s4t, v.previsita.evacuacion||[], constrComments, 'evac')}
 
 <!-- SECTION 5 -->
 <h2>${rptEsc(T.s5)}</h2>
 ${v.envisita.conclusionesPV ? `<h3>${rptEsc(T.s5pv)}</h3>${bulletList(v.envisita.conclusionesPV.split('\n').filter(s=>s.trim()))||'<p>'+rptEsc(v.envisita.conclusionesPV)+'</p>'}` : ''}
 ${v.envisita.conclusionesICE ? `<h3>${rptEsc(T.s5ice)}</h3>${bulletList(v.envisita.conclusionesICE.split('\n').filter(s=>s.trim()))||'<p>'+rptEsc(v.envisita.conclusionesICE)+'</p>'}` : ''}
 ${v.envisita.conclusionesLegal ? `<h3>${rptEsc(T.s5legal)}</h3>${bulletList(v.envisita.conclusionesLegal.split('\n').filter(s=>s.trim()))||'<p>'+rptEsc(v.envisita.conclusionesLegal)+'</p>'}` : ''}
+${(()=>{ const r = fgRows(p,v,lang,rptDate); return r.length ? `<h3>${rptEsc(T.s5fg)}</h3>`+rptTable([T.milestone, T.dateCol, T.statusCol, T.comments], r) : ''; })()}
 
 <!-- ANNEXES -->
 <h2 class="page-break">${rptEsc(T.annex1)}</h2>
@@ -32024,12 +32261,12 @@ async function generateDocx(rd){
     tableHeader: isHeader,
     children: cells.map((c, i) => new TableCell({
       children: [new Paragraph({
-        children: [new TextRun({
-          text: String(c||''), font: 'Arial',
+        children: String(c||'').split('\n').map((line,li)=>new TextRun({
+          text: line, font: 'Arial', break: li ? 1 : undefined,
           size: PT(isHeader ? 9.5 : 9.5),
           bold: isHeader,
           color: isHeader ? 'FFFFFF' : '1C2B27',
-        })],
+        })),
         spacing: { before: 60, after: 60 },
       })],
       shading: isHeader
@@ -32053,13 +32290,17 @@ async function generateDocx(rd){
   const rD = (d) => d ? new Date(d).toLocaleDateString('es-ES',{day:'2-digit',month:'2-digit',year:'numeric'}) : '—';
   const rP = (n) => pctText(n, lang);
   const comText = commentText;
-  normalizeVisitNames(v);
+  normalizeVisitNames(v); ensureVisitStructure(v);
   const constrComments = getConstrComments(v);
 
-  const constrRows = (rows, commentArr) => rows.map(r => [
-    r.nombre, rD(r.inicioContractual), rD(r.finalContractual),
+  const constrRows = (rows, commentArr, kind) => rows.filter(r=>rowVisible(p,kind,r.id)).map(r => [
+    r.nombre, dateWithReal(r.inicioContractual, r.inicioReal, rD, lang), dateWithReal(r.finalContractual, r.finalReal, rD, lang),
     rP(r.pctContractual), rP(r.pctActual), comText(commentArr, r.id)
   ]);
+  const evacRowsDoc = constrRows(v.previsita.evacuacion||[], constrComments, 'evac');
+  const maDoc = maBlocks(v);
+  const fgDoc = fgRows(p,v,lang,rD);
+  const msTable = (grp, title, head) => { const r = milestoneRows(p,T,lang,grp,rD); return r.length ? [mkH3(title), mkTable(head, r), mkPara('')] : []; };
 
   // (Los comentarios ya van en la columna 'Comentarios' de las tablas: no se repiten como viñetas)
 
@@ -32163,12 +32404,9 @@ async function generateDocx(rd){
       [T.trackerMfr, (p.seguidor||{}).fabricante||'—'], [T.trackerType, (p.seguidor||{}).tipo||'—'],
     ]),
     mkPara(''),
-    mkH3(T.s2t3),
-    mkTable([T.milestone, T.epcDate],[[T.tm, rD(h.tm)],[T.cap, rD(h.cap)]]),
-    mkPara(''),
-    mkH3(T.s2t4),
-    mkTable([T.milestone, T.iceDate],[[T.tm, rD(h.iceTm)],[T.cap, rD(h.iceCap)]]),
-    mkPara(''),
+    ...msTable('epc', T.s2t3, [T.milestone, T.epcDate]),
+    ...msTable('ice', T.s2t4, [T.milestone, T.iceDate]),
+    ...msTable('extra', T.s2t5, [T.milestone, T.dateCol]),
 
     mkH2(T.s3),
     mkPara(s3intro),
@@ -32191,27 +32429,30 @@ async function generateDocx(rd){
     mkH3(T.s32),
     mkCaption(T.s32t),
     mkTable([T.activity, T.pctPurch, T.pctDeliv, T.delivDate, T.comments],
-      (v.previsita.compras||[]).map(r=>[r.nombre, rP(r.comprasPct), rP(r.entregaPct), deliveryDateText(v, r.id, lang, rD), comText(v.envisita.comentariosCompras, r.id)])
+      (v.previsita.compras||[]).filter(r=>compraVisible(p,r.id)).map(r=>[r.nombre, rP(r.comprasPct), rP(r.entregaPct), deliveryDateText(v, r.id, lang, rD), comText(v.envisita.comentariosCompras, r.id)])
     ),
     mkPara(''),
 
     mkH3(T.s33),
     mkH4(T.s331), mkCaption(T.s331t),
-    mkTable([T.task, T.startDate, T.endDate, T.pctCont, T.pctActual, T.comments], constrRows(v.previsita.civil||[], constrComments)),
+    mkTable([T.task, T.startDate, T.endDate, T.pctCont, T.pctActual, T.comments], constrRows(v.previsita.civil||[], constrComments, 'civil')),
     mkPara(''),
     mkH4(T.s332), mkCaption(T.s332t),
-    mkTable([T.task, T.startDate, T.endDate, T.pctCont, T.pctActual, T.comments], constrRows(v.previsita.mecanica||[], constrComments)),
+    mkTable([T.task, T.startDate, T.endDate, T.pctCont, T.pctActual, T.comments], constrRows(v.previsita.mecanica||[], constrComments, 'mec')),
     mkPara(''),
     mkH4(T.s333), mkCaption(T.s333t),
-    mkTable([T.task, T.startDate, T.endDate, T.pctCont, T.pctActual, T.comments], constrRows(v.previsita.electrica||[], constrComments)),
+    mkTable([T.task, T.startDate, T.endDate, T.pctCont, T.pctActual, T.comments], constrRows(v.previsita.electrica||[], constrComments, 'elec')),
     mkPara(''),
+    ...(maDoc.length ? [mkH3(T.s34), ...maDoc.flatMap(([tk,txt])=>[mkH4(T[tk]), ...txt.split('\n').filter(x=>x.trim()).map(x=>mkPara(x))])] : []),
 
     mkH2(T.s4), mkPara(s4text),
+    ...(evacRowsDoc.length ? [mkH4(T.s4h), mkCaption(T.s4t), mkTable([T.task, T.startDate, T.endDate, T.pctCont, T.pctActual, T.comments], evacRowsDoc), mkPara('')] : []),
 
     mkH2(T.s5),
     ...(v.envisita.conclusionesPV ? [mkH3(T.s5pv), ...v.envisita.conclusionesPV.split('\n').filter(s=>s.trim()).map(mkBullet)] : []),
     ...(v.envisita.conclusionesICE ? [mkH3(T.s5ice), ...v.envisita.conclusionesICE.split('\n').filter(s=>s.trim()).map(mkBullet)] : []),
     ...(v.envisita.conclusionesLegal ? [mkH3(T.s5legal), ...v.envisita.conclusionesLegal.split('\n').filter(s=>s.trim()).map(mkBullet)] : []),
+    ...(fgDoc.length ? [mkH3(T.s5fg), mkTable([T.milestone, T.dateCol, T.statusCol, T.comments], fgDoc), mkPara('')] : []),
 
     new Paragraph({ children: [], pageBreakBefore: true }),
     mkH2(T.annex1),
