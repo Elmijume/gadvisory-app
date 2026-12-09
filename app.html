@@ -30846,6 +30846,110 @@ let currentVisitId   = null;
 let currentVisit     = null;
 let currentProject   = null;
 let photoTarget      = null; // {visitId, catId}
+const photoCache     = {};   // id de foto → dataURL (las fotos viven en la colección 'fotos', no en la visita)
+
+/* ══════════════════════════════════════════════════════════════════
+   GUARDADO ROBUSTO (autoguardado + control de errores)
+   - Las fotos se guardan en documentos aparte (límite Firestore: 1 MB/doc)
+   - Autoguardado con retardo tras cada cambio, al cambiar de pestaña,
+     al volver y al ocultar la app
+══════════════════════════════════════════════════════════════════ */
+let _saveTimer = null, _saving = false, _savePending = false, _lastSaveOk = true;
+
+function setSaveStatus(state){
+  const b = document.getElementById('visit-save-btn');
+  if(!b) return;
+  b.textContent = state==='saving' ? 'Guardando…' : state==='ok' ? 'Guardado ✓' : state==='error' ? '⚠ Sin guardar' : 'Guardar';
+  b.style.color = state==='error' ? '#f87171' : '';
+}
+
+function scheduleSave(){
+  if(!currentVisit) return;
+  _lastSaveOk = false;
+  setSaveStatus('pending');
+  clearTimeout(_saveTimer);
+  _saveTimer = setTimeout(()=>{ saveVisit({silent:true}); }, 800);
+}
+
+async function flushSave(maxWaitMs=6000){
+  clearTimeout(_saveTimer);
+  if(!currentVisit) return true;
+  const work = saveVisit({silent:true});
+  const timeout = new Promise(r=>setTimeout(()=>r('timeout'), maxWaitMs));
+  const res = await Promise.race([work, timeout]);
+  return res === true;
+}
+
+// Compresión de fotos: máx. 1280 px, JPEG 0.72 (≈100–250 KB por foto)
+function compressImage(file, maxDim=1280, quality=0.72){
+  return new Promise((resolve, reject)=>{
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = ()=>{
+      let {width:w, height:h} = img;
+      const k = Math.min(1, maxDim/Math.max(w,h));
+      w = Math.round(w*k); h = Math.round(h*k);
+      const c = document.createElement('canvas'); c.width=w; c.height=h;
+      c.getContext('2d').drawImage(img,0,0,w,h);
+      URL.revokeObjectURL(url);
+      resolve(c.toDataURL('image/jpeg', quality));
+    };
+    img.onerror = ()=>{ URL.revokeObjectURL(url); reject(new Error('Imagen no válida')); };
+    img.src = url;
+  });
+}
+
+// Para el .docx: reescala y convierte a JPEG; devuelve bytes y tamaño en px
+function imgToJpegBytes(dataUrl, maxDim=1000){
+  return new Promise((resolve, reject)=>{
+    const img = new Image();
+    img.onload = ()=>{
+      let w = img.naturalWidth, h = img.naturalHeight;
+      const k = Math.min(1, maxDim/Math.max(w,h));
+      w = Math.round(w*k); h = Math.round(h*k);
+      const c = document.createElement('canvas'); c.width=w; c.height=h;
+      const ctx = c.getContext('2d'); ctx.fillStyle='#fff'; ctx.fillRect(0,0,w,h); ctx.drawImage(img,0,0,w,h);
+      const bin = atob(c.toDataURL('image/jpeg',0.8).split(',')[1]);
+      const bytes = new Uint8Array(bin.length);
+      for(let i=0;i<bin.length;i++) bytes[i] = bin.charCodeAt(i);
+      resolve({bytes, w, h});
+    };
+    img.onerror = ()=>reject(new Error('Imagen no legible'));
+    img.src = dataUrl;
+  });
+}
+
+const isInlinePhoto = (x)=> typeof x==='string' && x.startsWith('data:');
+const photoSrc = (x)=> isInlinePhoto(x) ? x : (photoCache[x]||'');
+
+async function savePhotoDoc(visitId, dataUrl){
+  const id = 'f_' + uid();
+  await dbPut('fotos', { id, visitaId: visitId, dataUrl, createdAt: Date.now() });
+  photoCache[id] = dataUrl;
+  return id;
+}
+
+async function loadPhotosForVisit(visitId){
+  try{
+    const docs = await dbGetByIndex('fotos','visitaId',visitId);
+    docs.forEach(d=>{ photoCache[d.id] = d.dataUrl; });
+  }catch(e){ console.error('No se pudieron cargar las fotos', e); }
+}
+
+// Mueve fotos incrustadas (formato antiguo) a documentos aparte. Devuelve true si cambió algo.
+async function migrateInlinePhotos(visit){
+  let changed = false;
+  const cats = (visit.envisita && visit.envisita.fotos) || [];
+  for(const cat of cats){
+    for(let i=0;i<(cat.imagenes||[]).length;i++){
+      if(isInlinePhoto(cat.imagenes[i])){
+        try{ cat.imagenes[i] = await savePhotoDoc(visit.id, cat.imagenes[i]); changed = true; }
+        catch(e){ console.error('Migración de foto fallida', e); }
+      }
+    }
+  }
+  return changed;
+}
 
 /* ══════════════════════════════════════════════════════════════════
    NAVIGATION
@@ -30856,10 +30960,24 @@ function showScreen(id){
 }
 function navigate(screen){ showScreen(screen); loadProjectsList(); }
 function goBack(){ navigate('projects'); }
+let _leaveAnyway = false;
 async function goToProject(){
-  await saveVisit();
-  await showProjectScreen(currentProjectId);
-  showProjTab('visits', document.querySelectorAll('#screen-project .tab-btn')[1]);
+  // Guardar sin bloquear la navegación: si falla, avisa una vez y a la segunda sale igualmente.
+  const ok = await flushSave(5000);
+  if(!ok && !_leaveAnyway){
+    _leaveAnyway = true;
+    toast('⚠ No se pudo guardar. Revisa la conexión. Pulsa Volver de nuevo para salir sin guardar.');
+    return;
+  }
+  _leaveAnyway = false;
+  currentVisit = null;
+  try{
+    await showProjectScreen(currentProjectId);
+    showProjTab('visits', document.querySelectorAll('#screen-project .tab-btn')[1]);
+  }catch(e){
+    console.error('Error al volver al proyecto', e);
+    navigate('projects');
+  }
 }
 
 /* ══════════════════════════════════════════════════════════════════
@@ -31097,16 +31215,46 @@ async function openVisit(id){
   }
   if(!currentVisit.envisita.comentariosCompras) currentVisit.envisita.comentariosCompras = PARTIDAS_COMPRAS.map(p=>({id:p.id,nombre:p.nombre,fechaEstimadaEntrega:'',comentarios:''}));
   if(!currentVisit.envisita.equipos) currentVisit.envisita.equipos = EQUIPOS_TAREAS.map(e=>({id:e.id,nombre:e.nombre,subcontratista:'',maquinaria:'',numPersonas:'',ratio:'',comentarios:''}));
+  _lastSaveOk = true; _leaveAnyway = false;
+  setSaveStatus('idle');
+  await loadPhotosForVisit(id);
+  // Formato antiguo: mueve fotos incrustadas a documentos aparte y reduce el tamaño de la visita
+  if(await migrateInlinePhotos(currentVisit)) await saveVisit({silent:true});
   renderVisitForm();
   showScreen('visit');
   showVisitTab('pre', document.querySelector('#screen-visit .tab-btn'));
 }
 
-async function saveVisit(){
-  if(!currentVisit) return;
-  currentVisit.updatedAt = Date.now();
-  await dbPut('visitas', currentVisit);
-  toast('Visita guardada ✓');
+// Devuelve true si se guardó, false si falló. Nunca lanza excepción.
+// Los guardados se encolan para que nunca se pisen entre sí.
+let _saveQueue = Promise.resolve();
+function saveVisit(opts={}){
+  clearTimeout(_saveTimer);
+  const run = _saveQueue.then(()=>_doSaveVisit(opts));
+  _saveQueue = run.catch(()=>{});
+  return run;
+}
+async function _doSaveVisit(opts={}){
+  if(!currentVisit) return true;
+  _saving = true;
+  setSaveStatus('saving');
+  let ok = false;
+  try{
+    currentVisit.updatedAt = Date.now();
+    // Copia limpia (Firestore rechaza valores undefined)
+    const clean = JSON.parse(JSON.stringify(currentVisit));
+    await dbPut('visitas', clean);
+    ok = true; _lastSaveOk = true;
+    setSaveStatus('ok');
+    setTimeout(()=>{ if(_lastSaveOk) setSaveStatus('idle'); }, 1800);
+    if(!opts.silent) toast('Visita guardada ✓');
+  }catch(e){
+    console.error('Error al guardar la visita', e);
+    setSaveStatus('error');
+    toast('⚠ No se pudo guardar: ' + (e && e.message ? e.message.slice(0,90) : 'error desconocido'));
+  }
+  _saving = false;
+  return ok;
 }
 
 /* ══════════════════════════════════════════════════════════════════
@@ -31212,7 +31360,7 @@ function renderFotos(){
       <label class="field-label">${esc(cat.nombre)}</label>
       <div class="photo-grid" id="photogrid-${ci}">
         ${cat.imagenes.map((img,ii)=>`
-          <div class="photo-thumb"><img src="${img}"><button class="photo-del" onclick="deletePhoto(${ci},${ii})">✕</button></div>
+          <div class="photo-thumb"><img src="${photoSrc(img)}"><button class="photo-del" onclick="deletePhoto(${ci},${ii})">✕</button></div>
         `).join('')}
         <label class="photo-thumb photo-add" for="photo-input" onclick="setPhotoTarget(${ci})">
           <span class="photo-add-icon">📷</span><span>Añadir</span>
@@ -31224,19 +31372,33 @@ function renderFotos(){
 function setPhotoTarget(ci){ photoTarget = ci; }
 
 document.getElementById('photo-input').addEventListener('change', async function(){
-  if(photoTarget===null) return;
+  if(photoTarget===null || !currentVisit) return;
+  const target = photoTarget;
   const files = Array.from(this.files);
-  for(const f of files){
-    const b64 = await fileToBase64(f);
-    currentVisit.envisita.fotos[photoTarget].imagenes.push(b64);
-  }
   this.value='';
+  if(!files.length) return;
+  toast(`Procesando ${files.length} foto${files.length>1?'s':''}…`);
+  let added = 0, failed = 0;
+  for(const f of files){
+    try{
+      const dataUrl = await compressImage(f);
+      let ref;
+      try{ ref = await savePhotoDoc(currentVisit.id, dataUrl); }
+      catch(e){ console.error('Foto aparte fallida, se incrusta', e); ref = dataUrl; } // último recurso
+      currentVisit.envisita.fotos[target].imagenes.push(ref);
+      added++;
+    }catch(e){ console.error(e); failed++; }
+  }
   renderFotos();
+  await saveVisit({silent:true});
+  toast(failed ? `⚠ ${added} foto(s) añadidas, ${failed} fallaron` : `📷 ${added} foto${added>1?'s':''} guardada${added>1?'s':''} ✓`);
 });
 
-function deletePhoto(ci,ii){
-  currentVisit.envisita.fotos[ci].imagenes.splice(ii,1);
+async function deletePhoto(ci,ii){
+  const ref = currentVisit.envisita.fotos[ci].imagenes.splice(ii,1)[0];
   renderFotos();
+  await saveVisit({silent:true});
+  if(ref && !isInlinePhoto(ref)){ delete photoCache[ref]; try{ await dbDel('fotos', ref); }catch(e){ console.error(e); } }
 }
 
 function setVisitField(k,v){
@@ -31245,7 +31407,19 @@ function setVisitField(k,v){
 }
 function setVisitNested(sec,k,v){ currentVisit[sec][k]=v; }
 
+// Autoguardado: cualquier edición dentro de la pantalla de visita programa un guardado.
+// (Los handlers inline del propio campo se ejecutan antes de que el evento llegue aquí.)
+['input','change'].forEach(evt=>{
+  document.getElementById('screen-visit').addEventListener(evt, (e)=>{
+    if(e.target && e.target.id==='photo-input') return; // las fotos se guardan por su cuenta
+    scheduleSave();
+  });
+});
+document.addEventListener('visibilitychange', ()=>{ if(document.hidden && currentVisit && !_lastSaveOk) saveVisit({silent:true}); });
+window.addEventListener('pagehide', ()=>{ if(currentVisit && !_lastSaveOk) saveVisit({silent:true}); });
+
 function showVisitTab(tab, btn){
+  if(currentVisit && !_lastSaveOk) saveVisit({silent:true}); // guarda al cambiar de pestaña
   document.getElementById('vtab-pre').hidden = tab!=='pre';
   document.getElementById('vtab-en').hidden  = tab!=='en';
   document.querySelectorAll('#screen-visit .tab-btn').forEach(b=>b.classList.remove('active'));
@@ -31259,6 +31433,13 @@ let _exportJsonText = '';
 async function exportProject(){
   const p = await dbGet('projects', currentProjectId);
   const visitas = await dbGetByIndex('visitas','proyectoId',currentProjectId);
+  // El JSON debe ser autocontenido: se sustituyen los ids de foto por la imagen en sí
+  for(const v of visitas){
+    await loadPhotosForVisit(v.id);
+    ((v.envisita && v.envisita.fotos) || []).forEach(cat=>{
+      cat.imagenes = (cat.imagenes||[]).map(x=>photoSrc(x)).filter(Boolean);
+    });
+  }
   const data = { proyecto: p, visitas: visitas.sort((a,b)=>new Date(a.fecha)-new Date(b.fecha)) };
   _exportJsonText = JSON.stringify(data, null, 2);
   document.getElementById('export-json-textarea').value = _exportJsonText;
@@ -31300,7 +31481,9 @@ async function importProjectFromJSON(input){
     const p = { ...data.proyecto, updatedAt: Date.now() };
     await dbPut('projects', p);
     for(const v of (data.visitas||[])){
-      await dbPut('visitas', { ...v, proyectoId: p.id });
+      const visit = { ...v, proyectoId: p.id };
+      await migrateInlinePhotos(visit); // las fotos incrustadas pasan a documentos aparte
+      await dbPut('visitas', JSON.parse(JSON.stringify(visit)));
     }
     input.value='';
     toast(`Importado: ${p.nombre} (${(data.visitas||[]).length} visitas) ✓`);
@@ -31320,7 +31503,30 @@ async function importProjectFromJSON(input){
 /* ══════════════════════════════════════════════════════════════════
    HTML REPORT GENERATION
 ══════════════════════════════════════════════════════════════════ */
-function rptPct(v){ return v!==''&&v!==undefined ? (parseFloat(v)*100).toFixed(0)+'%' : '—'; }
+// Los % se guardan en escala 0–100 (así se introducen en la app): NO se multiplican por 100.
+// Mismo formateador para la vista HTML y para el .docx; separador decimal según idioma.
+function pctText(v, lang){
+  if(v===''||v===null||v===undefined) return '—';
+  const n = parseFloat(v);
+  if(isNaN(n)) return '—';
+  return n.toLocaleString((lang||reportLang)==='en' ? 'en-US' : 'es-ES', {maximumFractionDigits:1}) + '%';
+}
+function rptPct(v){ return pctText(v); }
+
+// Comentarios de construcción: formato actual (comentariosConstruccion) + formato antiguo (civil/mecánica/eléctrica)
+function getConstrComments(v){
+  const e = (v && v.envisita) || {};
+  return [
+    ...(e.comentariosConstruccion||[]),
+    ...(e.comentariosCivil||[]),
+    ...(e.comentariosMecanica||[]),
+    ...(e.comentariosElectrica||[]),
+  ];
+}
+function commentText(arr, id){
+  const hit = (arr||[]).filter(c=>c && c.id===id).map(c=>c.comentarios).find(t=>t && String(t).trim());
+  return hit ? String(hit).trim() : '';
+}
 function rptDate(s){ if(!s)return '—'; try{ return new Date(s+'T12:00:00').toLocaleDateString('es-ES',{day:'2-digit',month:'2-digit',year:'numeric'}); }catch(e){return s;} }
 function rptEsc(s){ return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
 
@@ -31463,16 +31669,16 @@ async function _buildAndShowReport(p, v){
     @media print{@page{size:A4;margin:2.0cm}}
   `;
 
-  // Helper: find comment by id
-  const findCom = (arr, id) => (arr||[]).find(c=>c.id===id)||{};
-  const comText = (arr, id) => findCom(arr,id).comentarios||'';
+  // Helper: comentario por id (los de construcción se leen del formato actual y del antiguo)
+  const comText = commentText;
+  const constrComments = getConstrComments(v);
 
   // Construction section helper
   const constrSection = (label, caption, rows, commentArr) =>
     `<h4>${rptEsc(label)}</h4><p class="caption">${rptEsc(caption)}</p>`+rptTable(
       [T.task, T.startDate, T.endDate, T.pctCont, T.pctActual, T.comments],
       rows.map(r=>[r.nombre, rptDate(r.inicioContractual), rptDate(r.finalContractual),
-        rptPct(r.pctContractual), rptPct(r.pctActual), comText(commentArr,r.id)])
+        pctText(r.pctContractual, lang), pctText(r.pctActual, lang), comText(commentArr,r.id)])
     );
 
   // Bullet list helper
@@ -31491,15 +31697,11 @@ async function _buildAndShowReport(p, v){
     ? `The CEI (external connection infrastructure) comprises the underground HV line, the metering centre, the overhead HV line and the transformation substation (SET). The construction status of these elements is monitored separately by the relevant utility and is not within the scope of the EPC contract reviewed in this report. <span class="placeholder">[Insert CEI status comments here]</span>`
     : `El CEI (infraestructura de conexión exterior) comprende la línea subterránea AT, el centro de medida, la línea aérea AT y la subestación de transformación (SET). El estado de construcción de estos elementos es monitorizado separadamente por la empresa distribuidora y no está dentro del alcance del contrato EPC revisado en este informe. <span class="placeholder">[Insertar aquí comentarios sobre el estado del CEI]</span>`;
 
-  // Workforce bullets
-  const workforceBullets = (v.envisita.equipos||[])
-    .filter(e=>e.comentarios)
-    .map(e=>`${e.nombre}: ${e.comentarios}`);
+  // (Los comentarios de personal y compras ya aparecen en la columna "Comentarios" de sus tablas:
+  //  no se repiten como viñetas debajo, que era lo que los duplicaba.)
 
-  // Supply bullets (only items with comments)
-  const supplyBullets = (v.previsita.compras||[])
-    .filter(r => comText(v.envisita.comentariosCompras, r.id))
-    .map(r=>`${r.nombre}: ${comText(v.envisita.comentariosCompras, r.id)}`);
+  // Las fotos viven en documentos aparte: se aseguran en caché antes de montar el informe
+  await loadPhotosForVisit(v.id);
 
   const html = `<!DOCTYPE html>
 <html xmlns:o="urn:schemas-microsoft-com:office:office"
@@ -31596,24 +31798,22 @@ ${rptTable([T.task, T.people, T.ratio, T.comments],
   (v.envisita.equipos||[]).filter(e=>e.numPersonas||e.ratio||e.comentarios)
   .map(e=>[e.nombre, String(e.numPersonas||''), e.ratio||'', e.comentarios||''])
 )}` : ''}
-${workforceBullets.length ? bulletList(workforceBullets) : ''}
 
 <h3>${rptEsc(T.s32)}</h3>
 <p class="caption">${rptEsc(T.s32t)}</p>
 ${rptTable([T.activity, T.pctPurch, T.pctDeliv, T.comments],
   (v.previsita.compras||[]).map(r=>[
     r.nombre,
-    rptPct(r.comprasPct),
-    rptPct(r.entregaPct),
+    pctText(r.comprasPct, lang),
+    pctText(r.entregaPct, lang),
     comText(v.envisita.comentariosCompras, r.id)
   ])
 )}
-${supplyBullets.length ? bulletList(supplyBullets) : ''}
 
 <h3>${rptEsc(T.s33)}</h3>
-${constrSection(T.s331, T.s331t, v.previsita.civil||[], v.envisita.comentariosCivil)}
-${constrSection(T.s332, T.s332t, v.previsita.mecanica||[], v.envisita.comentariosMecanica)}
-${constrSection(T.s333, T.s333t, v.previsita.electrica||[], v.envisita.comentariosElectrica)}
+${constrSection(T.s331, T.s331t, v.previsita.civil||[], constrComments)}
+${constrSection(T.s332, T.s332t, v.previsita.mecanica||[], constrComments)}
+${constrSection(T.s333, T.s333t, v.previsita.electrica||[], constrComments)}
 
 <!-- SECTION 4 -->
 <h2>${rptEsc(T.s4)}</h2>
@@ -31635,8 +31835,11 @@ ${v.envisita.conclusionesLegal ? `<h3>${rptEsc(T.s5legal)}</h3>${bulletList(v.en
 <h2>${rptEsc(T.annex3)}</h2>
 ${(()=>{
   const fotos = (v.envisita&&v.envisita.fotos)||[];
-  const imgs = fotos.flatMap(f=>(f.imagenes||[]).map(img=>`<img src="${img}" style="width:48%;margin:1%">`));
-  return imgs.length ? `<div style="display:flex;flex-wrap:wrap">${imgs.join('')}</div>`
+  const blocks = fotos.map(f=>{
+    const imgs = (f.imagenes||[]).map(photoSrc).filter(Boolean);
+    return imgs.length ? `<h4>${rptEsc(f.nombre)}</h4><div style="display:flex;flex-wrap:wrap">${imgs.map(src=>`<img src="${src}" style="width:48%;margin:1%">`).join('')}</div>` : '';
+  }).filter(Boolean);
+  return blocks.length ? blocks.join('')
     : `<p><span class="placeholder">[${isEN?'Add photos via the app during the visit':'Añadir fotos desde la app durante la visita'}]</span></p>`;
 })()}
 
@@ -31674,7 +31877,7 @@ async function generateDocx(rd){
   const { Document, Paragraph, TextRun, Table, TableRow, TableCell,
           HeadingLevel, AlignmentType, WidthType, BorderStyle,
           PageSize, PageOrientation, Packer, ShadingType,
-          convertInchesToTwip, Header, Footer } = window.docx;
+          convertInchesToTwip, Header, Footer, ImageRun } = window.docx;
 
   const TEAL = '16968D'; const DARK = '1A3530'; const GRAY = 'F2F5F4';
   const BORDER_COLOR = 'D8E5DF';
@@ -31758,18 +31961,16 @@ async function generateDocx(rd){
   const { p, v, T, isEN, lang } = rd;
   const h = p.hitos||{};
   const rD = (d) => d ? new Date(d).toLocaleDateString('es-ES',{day:'2-digit',month:'2-digit',year:'numeric'}) : '—';
-  const rP = (n) => (n!=null && n!=='') ? String(n)+'%' : '—';
-  const comText = (arr, id) => ((arr||[]).find(c=>c.id===id)||{}).comentarios||'';
+  const rP = (n) => pctText(n, lang);
+  const comText = commentText;
+  const constrComments = getConstrComments(v);
 
   const constrRows = (rows, commentArr) => rows.map(r => [
     r.nombre, rD(r.inicioContractual), rD(r.finalContractual),
     rP(r.pctContractual), rP(r.pctActual), comText(commentArr, r.id)
   ]);
 
-  const supplyBullets = (v.previsita.compras||[])
-    .filter(r => comText(v.envisita.comentariosCompras, r.id))
-    .map(r => `${r.nombre}: ${comText(v.envisita.comentariosCompras, r.id)}`);
-  const workforceBullets = (v.envisita.equipos||[]).filter(e=>e.comentarios).map(e=>`${e.nombre}: ${e.comentarios}`);
+  // (Los comentarios ya van en la columna 'Comentarios' de las tablas: no se repiten como viñetas)
 
   const coverChildren = [
     new Paragraph({ spacing: { before: 0, after: CM(2) }, children: [] }),
@@ -31828,6 +32029,27 @@ async function generateDocx(rd){
     ? 'The CEI (external connection infrastructure) comprises the underground HV line, the metering centre, the overhead HV line and the transformation substation (SET). [Insert CEI status comments here]'
     : 'El CEI (infraestructura de conexión exterior) comprende la línea subterránea AT, el centro de medida, la línea aérea AT y la subestación de transformación (SET). [Insertar aquí comentarios sobre el estado del CEI]';
 
+  // Anexo 3: fotos agrupadas por categoría (una por párrafo, centradas, ancho máx. ≈11 cm)
+  const photoChildren = [];
+  for(const cat of ((v.envisita && v.envisita.fotos) || [])){
+    const srcs = (cat.imagenes||[]).map(photoSrc).filter(Boolean);
+    if(!srcs.length) continue;
+    photoChildren.push(mkH4(cat.nombre));
+    for(const src of srcs){
+      try{
+        const im = await imgToJpegBytes(src, 1000);
+        let wpx = Math.min(420, im.w), hpx = Math.round(wpx*im.h/im.w);
+        if(hpx > 520){ hpx = 520; wpx = Math.round(hpx*im.w/im.h); }
+        photoChildren.push(new Paragraph({
+          alignment: AlignmentType.CENTER,
+          spacing: { before: 60, after: 120 },
+          children: [ new ImageRun({ type: 'jpg', data: im.bytes, transformation: { width: wpx, height: hpx } }) ],
+        }));
+      }catch(e){ console.error('Foto omitida del informe', e); }
+    }
+  }
+  if(!photoChildren.length) photoChildren.push(mkPara(isEN?'[Add photos via the app during the visit]':'[Añadir fotos desde la app durante la visita]'));
+
   const bodyChildren = [
     ...coverChildren,
     mkH2(T.s1),
@@ -31874,7 +32096,6 @@ async function generateDocx(rd){
       ),
       mkPara(''),
     ] : []),
-    ...workforceBullets.map(mkBullet),
 
     mkH3(T.s32),
     mkCaption(T.s32t),
@@ -31882,17 +32103,16 @@ async function generateDocx(rd){
       (v.previsita.compras||[]).map(r=>[r.nombre, rP(r.comprasPct), rP(r.entregaPct), comText(v.envisita.comentariosCompras, r.id)])
     ),
     mkPara(''),
-    ...supplyBullets.map(mkBullet),
 
     mkH3(T.s33),
     mkH4(T.s331), mkCaption(T.s331t),
-    mkTable([T.task, T.startDate, T.endDate, T.pctCont, T.pctActual, T.comments], constrRows(v.previsita.civil||[], v.envisita.comentariosCivil)),
+    mkTable([T.task, T.startDate, T.endDate, T.pctCont, T.pctActual, T.comments], constrRows(v.previsita.civil||[], constrComments)),
     mkPara(''),
     mkH4(T.s332), mkCaption(T.s332t),
-    mkTable([T.task, T.startDate, T.endDate, T.pctCont, T.pctActual, T.comments], constrRows(v.previsita.mecanica||[], v.envisita.comentariosMecanica)),
+    mkTable([T.task, T.startDate, T.endDate, T.pctCont, T.pctActual, T.comments], constrRows(v.previsita.mecanica||[], constrComments)),
     mkPara(''),
     mkH4(T.s333), mkCaption(T.s333t),
-    mkTable([T.task, T.startDate, T.endDate, T.pctCont, T.pctActual, T.comments], constrRows(v.previsita.electrica||[], v.envisita.comentariosElectrica)),
+    mkTable([T.task, T.startDate, T.endDate, T.pctCont, T.pctActual, T.comments], constrRows(v.previsita.electrica||[], constrComments)),
     mkPara(''),
 
     mkH2(T.s4), mkPara(s4text),
@@ -31908,7 +32128,7 @@ async function generateDocx(rd){
     mkH2(T.annex2),
     mkPara(isEN?'[Insert layout of the PV Plant]':'[Insertar layout de la planta FV]'),
     mkH2(T.annex3),
-    mkPara(isEN?'[Add photos via the app during the visit]':'[Añadir fotos desde la app durante la visita]'),
+    ...photoChildren,
 
     new Paragraph({
       children: [new TextRun({ text: `${T.footer}${new Date().toLocaleDateString('en-GB')}`, font: 'Arial', size: PT(8), color: '7A9E91' })],
@@ -31957,7 +32177,14 @@ async function deleteVisit(){
     '¿Eliminar visita?',
     `Se eliminará la visita del ${dateLabel}. Esta acción no se puede deshacer.`,
     async () => {
-      await dbDel('visitas', currentVisitId);
+      clearTimeout(_saveTimer);
+      const delId = currentVisitId;
+      try{ // borra también sus fotos
+        const fs = await dbGetByIndex('fotos','visitaId',delId);
+        for(const f of fs){ await dbDel('fotos', f.id); delete photoCache[f.id]; }
+      }catch(e){ console.error(e); }
+      await dbDel('visitas', delId);
+      currentVisit = null;
       toast('Visita eliminada');
       showProjectScreen(currentProjectId);
     }
@@ -32083,50 +32310,50 @@ async function seedDemoIfEmpty(){
         {id:'mt',nombre:'  ↳ Línea MT',subcontratista:'Elec Renovables S.L.',maquinaria:'1 retroexcavadora',numPersonas:4,ingresoObra:'08:00',salidaObra:'17:00'},
       ],
       compras:[
-        {id:'c1',nombre:'Terreno y accesos',comprasPct:1,entregaPct:0.80},
-        {id:'c2',nombre:'Vallado perimetral y puertas',comprasPct:1,entregaPct:1.00},
-        {id:'c3',nombre:'Sistema vigilancia CCTV',comprasPct:1,entregaPct:0.54},
-        {id:'c4',nombre:'Centro control y mantenimiento',comprasPct:1,entregaPct:0.00},
-        {id:'c5',nombre:'Hincas',comprasPct:1,entregaPct:1.00},
-        {id:'c6',nombre:'Seguidores solares',comprasPct:1,entregaPct:1.00},
-        {id:'c7',nombre:'Módulos fotovoltaicos',comprasPct:1,entregaPct:0.19},
-        {id:'c8',nombre:'Inversores',comprasPct:1,entregaPct:0.85},
-        {id:'c9',nombre:'Transformadores STS',comprasPct:1,entregaPct:1.00},
-        {id:'c10',nombre:'Cable DC',comprasPct:1,entregaPct:0.10},
-        {id:'c11',nombre:'Cable AC',comprasPct:1,entregaPct:0.85},
-        {id:'c12',nombre:'Cable MT',comprasPct:1,entregaPct:0.75},
-        {id:'c13',nombre:'SCADA',comprasPct:1,entregaPct:0.00},
-        {id:'c14',nombre:'Estación meteorológica',comprasPct:1,entregaPct:0.00},
-        {id:'c15',nombre:'Zanjas exteriores MT',comprasPct:1,entregaPct:0.33},
-        {id:'c16',nombre:'Centro de seccionamiento',comprasPct:1,entregaPct:0.67},
+        {id:'c1',nombre:'Terreno y accesos',comprasPct:100,entregaPct:80},
+        {id:'c2',nombre:'Vallado perimetral y puertas',comprasPct:100,entregaPct:100},
+        {id:'c3',nombre:'Sistema vigilancia CCTV',comprasPct:100,entregaPct:54},
+        {id:'c4',nombre:'Centro control y mantenimiento',comprasPct:100,entregaPct:0},
+        {id:'c5',nombre:'Hincas',comprasPct:100,entregaPct:100},
+        {id:'c6',nombre:'Seguidores solares',comprasPct:100,entregaPct:100},
+        {id:'c7',nombre:'Módulos fotovoltaicos',comprasPct:100,entregaPct:19},
+        {id:'c8',nombre:'Inversores',comprasPct:100,entregaPct:85},
+        {id:'c9',nombre:'Transformadores STS',comprasPct:100,entregaPct:100},
+        {id:'c10',nombre:'Cable DC',comprasPct:100,entregaPct:10},
+        {id:'c11',nombre:'Cable AC',comprasPct:100,entregaPct:85},
+        {id:'c12',nombre:'Cable MT',comprasPct:100,entregaPct:75},
+        {id:'c13',nombre:'SCADA',comprasPct:100,entregaPct:0},
+        {id:'c14',nombre:'Estación meteorológica',comprasPct:100,entregaPct:0},
+        {id:'c15',nombre:'Zanjas exteriores MT',comprasPct:100,entregaPct:33},
+        {id:'c16',nombre:'Centro de seccionamiento',comprasPct:100,entregaPct:67},
       ],
       civil:[
-        {id:'3.1',nombre:'Terreno y accesos',inicioContractual:'2024-07-01',finalContractual:'2025-05-27',pctContractual:0.80,pctActual:0.75},
-        {id:'3.2',nombre:'Vallado perimetral y puertas',inicioContractual:'2024-07-06',finalContractual:'2024-09-09',pctContractual:1.00,pctActual:1.00},
-        {id:'3.3',nombre:'Sistema vigilancia CCTV',inicioContractual:'2024-08-21',finalContractual:'2025-05-02',pctContractual:0.80,pctActual:0.72},
-        {id:'3.4',nombre:'Centro control y mantenimiento',inicioContractual:'2025-03-13',finalContractual:'2025-06-17',pctContractual:0.87,pctActual:1.00},
-        {id:'3.9',nombre:'Centros de transformación (STS)',inicioContractual:'2024-10-01',finalContractual:'2025-07-06',pctContractual:0.80,pctActual:0.78},
-        {id:'3.10',nombre:'Cableado BT y MT',inicioContractual:'2024-10-01',finalContractual:'2025-07-06',pctContractual:0.80,pctActual:0.78},
-        {id:'3.11',nombre:'SCADA y est. meteorológicas',inicioContractual:'2025-04-02',finalContractual:'2025-07-03',pctContractual:0.58,pctActual:0.65},
-        {id:'4.1',nombre:'Zanjas exteriores MT',inicioContractual:'2024-11-11',finalContractual:'2025-07-06',pctContractual:0.84,pctActual:0.75},
-        {id:'4.2',nombre:'Centro de seccionamiento',inicioContractual:'2024-11-11',finalContractual:'2025-07-06',pctContractual:0.84,pctActual:0.75},
+        {id:'3.1',nombre:'Terreno y accesos',inicioContractual:'2024-07-01',finalContractual:'2025-05-27',pctContractual:80,pctActual:75},
+        {id:'3.2',nombre:'Vallado perimetral y puertas',inicioContractual:'2024-07-06',finalContractual:'2024-09-09',pctContractual:100,pctActual:100},
+        {id:'3.3',nombre:'Sistema vigilancia CCTV',inicioContractual:'2024-08-21',finalContractual:'2025-05-02',pctContractual:80,pctActual:72},
+        {id:'3.4',nombre:'Centro control y mantenimiento',inicioContractual:'2025-03-13',finalContractual:'2025-06-17',pctContractual:87,pctActual:100},
+        {id:'3.9',nombre:'Centros de transformación (STS)',inicioContractual:'2024-10-01',finalContractual:'2025-07-06',pctContractual:80,pctActual:78},
+        {id:'3.10',nombre:'Cableado BT y MT',inicioContractual:'2024-10-01',finalContractual:'2025-07-06',pctContractual:80,pctActual:78},
+        {id:'3.11',nombre:'SCADA y est. meteorológicas',inicioContractual:'2025-04-02',finalContractual:'2025-07-03',pctContractual:58,pctActual:65},
+        {id:'4.1',nombre:'Zanjas exteriores MT',inicioContractual:'2024-11-11',finalContractual:'2025-07-06',pctContractual:84,pctActual:75},
+        {id:'4.2',nombre:'Centro de seccionamiento',inicioContractual:'2024-11-11',finalContractual:'2025-07-06',pctContractual:84,pctActual:75},
       ],
       mecanica:[
-        {id:'3.5',nombre:'Hincas',inicioContractual:'2025-04-02',finalContractual:'2025-07-03',pctContractual:0.58,pctActual:0.65},
-        {id:'3.6',nombre:'Seguidores solares',inicioContractual:'2024-07-01',finalContractual:'2025-04-08',pctContractual:1.00,pctActual:0.94},
-        {id:'3.7',nombre:'Módulos fotovoltaicos',inicioContractual:'2025-01-13',finalContractual:'2025-06-03',pctContractual:0.99,pctActual:0.85},
-        {id:'3.8',nombre:'Inversores/transformadores',inicioContractual:'2024-12-12',finalContractual:'2025-07-06',pctContractual:0.80,pctActual:0.68},
-        {id:'3.9b',nombre:'Centros transformación (STS)',inicioContractual:'2024-10-01',finalContractual:'2025-07-06',pctContractual:0.80,pctActual:0.78},
-        {id:'3.11b',nombre:'SCADA y est. meteorológicas',inicioContractual:'2025-04-02',finalContractual:'2025-07-03',pctContractual:0.58,pctActual:0.65},
-        {id:'4.2b',nombre:'Centro de seccionamiento',inicioContractual:'2024-11-11',finalContractual:'2025-07-06',pctContractual:0.84,pctActual:0.75},
+        {id:'3.5',nombre:'Hincas',inicioContractual:'2025-04-02',finalContractual:'2025-07-03',pctContractual:58,pctActual:65},
+        {id:'3.6',nombre:'Seguidores solares',inicioContractual:'2024-07-01',finalContractual:'2025-04-08',pctContractual:100,pctActual:94},
+        {id:'3.7',nombre:'Módulos fotovoltaicos',inicioContractual:'2025-01-13',finalContractual:'2025-06-03',pctContractual:99,pctActual:85},
+        {id:'3.8',nombre:'Inversores/transformadores',inicioContractual:'2024-12-12',finalContractual:'2025-07-06',pctContractual:80,pctActual:68},
+        {id:'3.9b',nombre:'Centros transformación (STS)',inicioContractual:'2024-10-01',finalContractual:'2025-07-06',pctContractual:80,pctActual:78},
+        {id:'3.11b',nombre:'SCADA y est. meteorológicas',inicioContractual:'2025-04-02',finalContractual:'2025-07-03',pctContractual:58,pctActual:65},
+        {id:'4.2b',nombre:'Centro de seccionamiento',inicioContractual:'2024-11-11',finalContractual:'2025-07-06',pctContractual:84,pctActual:75},
       ],
       electrica:[
-        {id:'E.1',nombre:'CCTV',inicioContractual:'2024-08-21',finalContractual:'2025-05-02',pctContractual:0.80,pctActual:0.72},
-        {id:'E.2',nombre:'Cableado int. BT y MT',inicioContractual:'2024-09-03',finalContractual:'2025-04-10',pctContractual:0.76,pctActual:0.86},
-        {id:'E.3',nombre:'SCADA y est. meteorológicas',inicioContractual:'2025-04-02',finalContractual:'2025-07-03',pctContractual:0.58,pctActual:0.65},
-        {id:'E.4',nombre:'Centros transformación (STS)',inicioContractual:'2024-10-01',finalContractual:'2025-07-06',pctContractual:0.80,pctActual:0.78},
-        {id:'E.5',nombre:'Cableado y zanjas ext. MT',inicioContractual:'2024-10-28',finalContractual:'2025-04-22',pctContractual:0.70,pctActual:0.32},
-        {id:'E.6',nombre:'Centro de seccionamiento',inicioContractual:'2024-11-11',finalContractual:'2025-07-06',pctContractual:0.84,pctActual:0.75},
+        {id:'E.1',nombre:'CCTV',inicioContractual:'2024-08-21',finalContractual:'2025-05-02',pctContractual:80,pctActual:72},
+        {id:'E.2',nombre:'Cableado int. BT y MT',inicioContractual:'2024-09-03',finalContractual:'2025-04-10',pctContractual:76,pctActual:86},
+        {id:'E.3',nombre:'SCADA y est. meteorológicas',inicioContractual:'2025-04-02',finalContractual:'2025-07-03',pctContractual:58,pctActual:65},
+        {id:'E.4',nombre:'Centros transformación (STS)',inicioContractual:'2024-10-01',finalContractual:'2025-07-06',pctContractual:80,pctActual:78},
+        {id:'E.5',nombre:'Cableado y zanjas ext. MT',inicioContractual:'2024-10-28',finalContractual:'2025-04-22',pctContractual:70,pctActual:32},
+        {id:'E.6',nombre:'Centro de seccionamiento',inicioContractual:'2024-11-11',finalContractual:'2025-07-06',pctContractual:84,pctActual:75},
       ],
     },
     envisita:{
