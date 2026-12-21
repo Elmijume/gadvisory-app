@@ -31040,32 +31040,39 @@ function _compressRaw(file, maxDim=1280, quality=0.72){
 }
 
 // HEIC/HEIF (fotos de iPhone copiadas a un PC): Chrome/Edge de escritorio no las abren.
-// Se convierten a JPEG con heic2any, cargada solo cuando hace falta.
-let _heicLib = null;
-function loadHeicLib(){
-  if(window.heic2any) return Promise.resolve(window.heic2any);
-  if(_heicLib) return _heicLib;
-  _heicLib = new Promise((res,rej)=>{
-    const sc = document.createElement('script');
-    sc.src = 'https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js';
-    sc.onload = ()=> window.heic2any ? res(window.heic2any) : rej(new Error('heic2any no disponible'));
-    sc.onerror = ()=>{ _heicLib=null; rej(new Error('No se pudo cargar el conversor HEIC (¿sin conexión?)')); };
+// Se convierten a JPEG con una librería cargada solo cuando hace falta (heic-to; si falla, heic2any).
+const HEIC_HELP = 'Formato HEIC no compatible. En el iPhone: Ajustes › Cámara › Formatos › «Más compatible» (JPEG), o al enviar las fotos elige «Real» / tamaño real en JPEG.';
+function loadScriptOnce(src, check){
+  if(check()) return Promise.resolve();
+  return new Promise((res,rej)=>{
+    const sc = document.createElement('script'); sc.src = src;
+    sc.onload = ()=> check() ? res() : rej(new Error('Librería no disponible'));
+    sc.onerror = ()=> rej(new Error('No se pudo cargar el conversor HEIC (¿sin conexión?)'));
     document.head.appendChild(sc);
   });
-  return _heicLib;
 }
 function isHeicFile(f){
   return /hei[cf]/i.test(f.type||'') || /\.hei[cf]$/i.test(f.name||'');
+}
+async function heicToJpegBlob(file){
+  try{
+    await loadScriptOnce('https://cdn.jsdelivr.net/npm/heic-to@1.6.7/dist/iife/heic-to.js', ()=>window.HeicTo);
+    return await window.HeicTo({blob:file, type:'image/jpeg', quality:0.85});
+  }catch(e1){ console.warn('heic-to falló', e1); }
+  try{
+    await loadScriptOnce('https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js', ()=>window.heic2any);
+    let out = await window.heic2any({blob:file, toType:'image/jpeg', quality:0.85});
+    return Array.isArray(out) ? out[0] : out;
+  }catch(e2){ console.warn('heic2any falló', e2); }
+  throw new Error(HEIC_HELP);
 }
 async function compressImage(file, maxDim=1280, quality=0.72){
   if(!isHeicFile(file)){
     try{ return await _compressRaw(file, maxDim, quality); }
     catch(e){ /* puede ser un HEIC sin extensión: se intenta convertir */ }
   }
-  const conv = await loadHeicLib();
-  let out = await conv({blob:file, toType:'image/jpeg', quality:0.85});
-  if(Array.isArray(out)) out = out[0];
-  return _compressRaw(out, maxDim, quality);
+  const jpg = await heicToJpegBlob(file);
+  return _compressRaw(jpg, maxDim, quality);
 }
 
 // Para el .docx: reescala y convierte a JPEG; devuelve bytes y tamaño en px
