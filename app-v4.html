@@ -446,6 +446,7 @@ img { max-width: 100%; }
             <div class="field"><label class="field-label">Capacidad POI</label><input id="pi-poi" placeholder="100 MW" oninput="saveProjField('capacidadPOI',this.value)"></div>
             <div class="field"><label class="field-label">Localización</label><input id="pi-loc" placeholder="Burgos" oninput="saveProjField('localizacion',this.value)"></div>
           </div>
+          <div class="field mt-8"><label class="field-label">Nombre de esta planta <span style="font-weight:400;color:var(--muted,#888)">(solo si el proyecto tiene varias)</span></label><input id="pi-plantaNombre" placeholder="Planta 1" oninput="saveProjField('plantaNombre',this.value)"></div>
         </div>
       </div>
       <div class="card">
@@ -475,6 +476,17 @@ img { max-width: 100%; }
               </select>
             </div>
           </div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-header">
+          <div class="section-dot dot-pre"></div>
+          <div class="section-title">Plantas adicionales del proyecto</div>
+        </div>
+        <div class="card-body">
+          <div style="font-size:12px;color:#666;margin-bottom:8px">Los datos de arriba son la primera planta. Si el proyecto incluye más plantas, añádelas aquí: el informe mostrará los datos de cada una. Las visitas, el avance y las fotos son comunes a todo el proyecto.</div>
+          <div id="proj-plants"></div>
+          <button class="btn btn-secondary" type="button" onclick="addPlant()" style="margin-top:8px">+ Añadir planta</button>
         </div>
       </div>
       <div class="card">
@@ -30867,6 +30879,26 @@ function normalizeVisitNames(v){
   ((v.envisita||{}).comentariosCompras||[]).forEach(r=>{ if(!r.nombre) r.nombre = comprasN[r.id]||''; });
   return v;
 }
+// Traducción al inglés de los nombres de partidas, personal y categorías de foto (el informe EN los usa)
+const NAME_EN = {
+ 'Terreno y accesos':'Land and access roads','Accesos':'Access roads','Vallado perimetral y puertas':'Perimeter fence and gates','Vallado':'Fence',
+ 'Sistema vigilancia CCTV':'CCTV surveillance system','CCTV':'CCTV','Centro control y mantenimiento':'Control and maintenance building',
+ 'Sistema de drenaje':'Drainage system','Caminos interiores':'Internal roads','Centros de transformación (STS)':'Transformer stations (STS)',
+ 'Centros transformación (STS)':'Transformer stations (STS)','Cableado BT y MT':'LV and MV cabling','Cableado int. BT y MT':'Internal LV and MV cabling',
+ 'SCADA y est. meteorológicas':'SCADA and weather stations','Zanjas exteriores MT':'External MV trenches','Zanjas MT':'MV trenches',
+ 'Centro de seccionamiento':'Switching station','Centro seccionamiento':'Switching station','Cableado y zanjas ext. MT':'External MV cabling and trenches',
+ 'Hincas':'Piling','Seguidores solares':'Solar trackers','Seguidores':'Trackers','Módulos fotovoltaicos':'PV modules','Módulos FV':'PV modules','Módulos':'Modules',
+ 'Inversores/transformadores':'Inverters/transformers','Inversores':'Inverters','Transformadores':'Transformers','Transformadores STS':'STS transformers',
+ 'Equipos de medida':'Metering equipment','Instalación anti-intrusión':'Anti-intrusion system','Antiintrusión':'Anti-intrusion','Puesta a tierra':'Earthing',
+ 'Obra civil auxiliar':'Auxiliary civil works','Pruebas y puesta en servicio':'Testing and commissioning','Canalizaciones eléctricas':'Electrical conduits',
+ 'Cables DC':'DC cables','Cables AC BT':'LV AC cables','Cables AC MT':'MV AC cables','Protecciones eléctricas':'Electrical protections','Protecciones':'Protections',
+ 'Sistema de monitorización':'Monitoring system','STS / CTs':'STS / transformer stations','Cable BT/MT':'LV/MV cable','Cableado':'Cabling','Cable DC':'DC cable','Cable AC':'AC cable','Cable MT':'MV cable',
+ 'SCADA':'SCADA','Estación meteorológica':'Weather station','Obra civil':'Civil works','Seguridad':'Security','Trabajos eléctricos':'Electrical works','Línea MT':'MV line',
+ 'Planos y layouts':'Drawings and layouts','Subestación':'Substation','Punto de conexión':'Connection point',
+ 'Línea de evacuación aérea':'Overhead evacuation line','Línea de evacuación subterránea':'Underground evacuation line','Subestación elevadora':'Step-up substation',
+ 'Transformador de potencia':'Power transformer','Posición de conexión en la subestación de la red':'Connection bay at the grid substation'
+};
+const nmL = (n, lang) => { const c = cleanName(n); return (lang==='en' && NAME_EN[c]) ? NAME_EN[c] : c; };
 const FOTO_CATS = [
   {id:'P.1',nombre:'Planos y layouts'},
   {id:'3.1',nombre:'Accesos'},
@@ -31203,6 +31235,8 @@ async function showProjectScreen(id){
   document.getElementById('pi-potNom').value=p.potenciaNominal||'';
   document.getElementById('pi-poi').value=p.capacidadPOI||'';
   document.getElementById('pi-loc').value=p.localizacion||'';
+  document.getElementById('pi-plantaNombre').value=p.plantaNombre||'';
+  renderPlants(p);
   document.getElementById('pi-modFab').value=(p.modulos||{}).fabricante||'';
   document.getElementById('pi-modMod').value=(p.modulos||{}).modelo||'';
   document.getElementById('pi-modNum').value=(p.modulos||{}).numModulos||'';
@@ -31237,6 +31271,54 @@ async function saveProjNested(obj, field, val){
   p[obj][field] = val; p.updatedAt = Date.now();
   await dbPut('projects', p);
   currentProject = p;
+}
+
+// ── Plantas adicionales del proyecto ──
+function renderPlants(p){
+  const el = document.getElementById('proj-plants'); if(!el) return;
+  const pl = p.plantas||[];
+  const inp = (i,lbl,path,val,type)=>`<div class="field"><label class="field-label">${lbl}</label><input ${type?`type="${type}"`:''} value="${esc(val==null?'':String(val))}" oninput="setPlant(${i},'${path}',this.value)"></div>`;
+  el.innerHTML = pl.length ? pl.map((x,i)=>`
+    <div class="plant-box" style="border:1px solid #d9e2dd;border-radius:10px;padding:10px;margin-bottom:10px">
+      <div style="display:flex;gap:8px;align-items:flex-end">
+        <div style="flex:1">${inp(i,'Nombre de la planta','nombre',x.nombre)}</div>
+        <button class="btn btn-secondary" type="button" onclick="removePlant(${i})" style="white-space:nowrap">Quitar</button>
+      </div>
+      <div class="field-row mt-8">${inp(i,'Potencia Pico','potenciaPico',x.potenciaPico)}${inp(i,'Potencia Nominal','potenciaNominal',x.potenciaNominal)}</div>
+      <div class="field-row mt-8">${inp(i,'Fab. Módulos','modulos.fabricante',(x.modulos||{}).fabricante)}${inp(i,'Modelo','modulos.modelo',(x.modulos||{}).modelo)}</div>
+      <div class="field mt-8">${inp(i,'Nº Módulos','modulos.numModulos',(x.modulos||{}).numModulos)}</div>
+      <div class="field-row mt-8">${inp(i,'Fab. Inversores','inversores.fabricante',(x.inversores||{}).fabricante)}${inp(i,'Modelo','inversores.modelo',(x.inversores||{}).modelo)}</div>
+      <div class="field mt-8">${inp(i,'Nº Inversores','inversores.numInversores',(x.inversores||{}).numInversores)}</div>
+      <div class="field-row mt-8">${inp(i,'Fab. Seguidores','seguidor.fabricante',(x.seguidor||{}).fabricante)}${inp(i,'Tipo de seguidor','seguidor.tipo',(x.seguidor||{}).tipo)}</div>
+    </div>`).join('') : '<div style="font-size:12px;color:#888">Este proyecto tiene una sola planta.</div>';
+}
+async function _savePlants(mut){
+  if(!currentProjectId) return;
+  const p = await dbGet('projects', currentProjectId);
+  p.plantas = p.plantas||[]; mut(p); p.updatedAt = Date.now();
+  await dbPut('projects', p); currentProject = p;
+  return p;
+}
+async function addPlant(){
+  const p = await _savePlants(p=>p.plantas.push({id:'pl_'+uid(), nombre:'Planta '+(p.plantas.length+2)}));
+  renderPlants(p);
+}
+function removePlant(i){
+  showConfirmModal('Quitar planta','Se quitará esta planta y sus datos del proyecto.', async ()=>{
+    const p = await _savePlants(p=>p.plantas.splice(i,1)); renderPlants(p);
+  });
+}
+async function setPlant(i, path, val){
+  await _savePlants(p=>{
+    const x = p.plantas[i]; if(!x) return;
+    const k = path.split('.');
+    if(k.length===2){ x[k[0]] = x[k[0]]||{}; x[k[0]][k[1]] = val; } else x[k[0]] = val;
+  });
+}
+// Lista de plantas del proyecto para el informe: la principal (campos clásicos) + las adicionales
+function plantList(p, lang){
+  const first = {nombre: (p.plantaNombre||'').trim() || (lang==='en'?'Plant 1':'Planta 1'), potenciaPico:p.potenciaPico, potenciaNominal:p.potenciaNominal, modulos:p.modulos||{}, inversores:p.inversores||{}, seguidor:p.seguidor||{}};
+  return [first, ...(p.plantas||[])];
 }
 
 // ── Alcance del proyecto ──
@@ -31825,6 +31907,24 @@ async function importProjectFromJSON(input){
 ══════════════════════════════════════════════════════════════════ */
 // Los % se guardan en escala 0–100 (así se introducen en la app): NO se multiplican por 100.
 // Mismo formateador para la vista HTML y para el .docx; separador decimal según idioma.
+// Números dentro de textos (potencias, nº de módulos, ratios): separador decimal y de miles según idioma del informe
+function locNum(val, lang){
+  if(val==null || val==='') return '';
+  if(typeof val==='number' || /^\d{4,}$/.test(String(val))){ const L0=(lang||reportLang)==='en'?',':'.'; return String(val).replace(/\B(?=(\d{3})+(?!\d))/g, L0); }
+  const L = (lang||reportLang)==='en' ? {dec:'.',th:','} : {dec:',',th:'.'};
+  return String(val).replace(/\d+(?:[.,]\d+)+/g, tok=>{
+    const seps = tok.match(/[.,]/g), last = Math.max(tok.lastIndexOf('.'), tok.lastIndexOf(','));
+    const mixed = tok.includes('.') && tok.includes(',');
+    const parts = tok.split(/[.,]/);
+    let intPart, dec = '';
+    if(mixed){ intPart = tok.slice(0,last).replace(/[.,]/g,''); dec = tok.slice(last+1); }
+    else if(seps.length>1){ intPart = parts.join(''); }                       // 1.234.567 → miles
+    else if(parts[1].length===3 && parts[0].length<=3 && parts[0]!=='0'){ intPart = parts.join(''); } // 1.234 → miles
+    else { intPart = parts[0]; dec = parts[1]; }
+    intPart = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, L.th);
+    return dec ? intPart + L.dec + dec : intPart;
+  });
+}
 function pctText(v, lang){
   if(v===''||v===null||v===undefined) return '—';
   const n = parseFloat(v);
@@ -32043,7 +32143,7 @@ async function _buildAndShowReport(p, v){
     if(!vis.length) return '';
     return `<h4>${rptEsc(label)}</h4><p class="caption">${rptEsc(caption)}</p>`+rptTable(
       [T.task, T.startDate, T.endDate, T.pctCont, T.pctActual, T.comments],
-      vis.map(r=>[r.nombre, dateWithReal(r.inicioContractual, r.inicioReal, rptDate, lang), dateWithReal(r.finalContractual, r.finalReal, rptDate, lang),
+      vis.map(r=>[nmL(r.nombre,lang), dateWithReal(r.inicioContractual, r.inicioReal, rptDate, lang), dateWithReal(r.finalContractual, r.finalReal, rptDate, lang),
         pctText(r.pctContractual, lang), pctText(r.pctActual, lang), comText(commentArr,r.id)])
     );
   };
@@ -32116,26 +32216,19 @@ DefSemiHidden="false" DefQFormat="false" DefPriority="99" LatentStyleCount="376"
 <!-- SECTION 2 -->
 <h2>${rptEsc(T.s2)}</h2>
 
-<h3>${rptEsc(T.s2t1)}</h3>
-${rptTable([T.param, T.value],[
-  [T.status, isEN ? (p.estado||'Construction') : (p.estado||'Construcción')],
-  [T.location, p.localizacion||'—'],
-  [T.peakPow, p.potenciaPico||'—'],
-  [T.nomPow, p.potenciaNominal||'—'],
-  [T.poi, p.capacidadPOI||'—'],
-])}
-
-<h3>${rptEsc(T.s2t2)}</h3>
-${rptTable([T.param, T.value],[
-  [T.modMfr, (p.modulos||{}).fabricante||'—'],
-  [T.modModel, (p.modulos||{}).modelo||'—'],
-  [T.modQty, String((p.modulos||{}).numModulos||'—')],
-  [T.invMfr, (p.inversores||{}).fabricante||'—'],
-  [T.invModel, (p.inversores||{}).modelo||'—'],
-  [T.invQty, String((p.inversores||{}).numInversores||'—')],
-  [T.trackerMfr, (p.seguidor||{}).fabricante||'—'],
-  [T.trackerType, (p.seguidor||{}).tipo||'—'],
-])}
+${(()=>{
+  const pls = plantList(p, lang), multi = pls.length>1;
+  const general = [[T.status, isEN ? (p.estado||'Construction') : (p.estado||'Construcción')], [T.location, p.localizacion||'—']];
+  const pow = x => [[T.peakPow, locNum(x.potenciaPico,lang)||'—'], [T.nomPow, locNum(x.potenciaNominal,lang)||'—']];
+  const equip = x => [
+    [T.modMfr, (x.modulos||{}).fabricante||'—'], [T.modModel, (x.modulos||{}).modelo||'—'], [T.modQty, locNum((x.modulos||{}).numModulos,lang)||'—'],
+    [T.invMfr, (x.inversores||{}).fabricante||'—'], [T.invModel, (x.inversores||{}).modelo||'—'], [T.invQty, locNum((x.inversores||{}).numInversores,lang)||'—'],
+    [T.trackerMfr, (x.seguidor||{}).fabricante||'—'], [T.trackerType, (x.seguidor||{}).tipo||'—']];
+  if(!multi) return `<h3>${rptEsc(T.s2t1)}</h3>`+rptTable([T.param,T.value],[...general,...pow(pls[0]),[T.poi,p.capacidadPOI||'—']])
+    + `<h3>${rptEsc(T.s2t2)}</h3>`+rptTable([T.param,T.value],equip(pls[0]));
+  return `<h3>${rptEsc(T.s2t1)}</h3>`+rptTable([T.param,T.value],[...general,[T.poi,p.capacidadPOI||'—']])
+    + `<h3>${rptEsc(T.s2t2)}</h3>`+pls.map(x=>`<h4>${rptEsc(x.nombre)}</h4>`+rptTable([T.param,T.value],[...pow(x),...equip(x)])).join('');
+})()}
 
 ${(()=>{ const r = milestoneRows(p,T,lang,'epc',rptDate); return r.length ? `<h3>${rptEsc(T.s2t3)}</h3>`+rptTable([T.milestone, T.epcDate], r) : ''; })()}
 ${(()=>{ const r = milestoneRows(p,T,lang,'ice',rptDate); return r.length ? `<h3>${rptEsc(T.s2t4)}</h3>`+rptTable([T.milestone, T.iceDate], r) : ''; })()}
@@ -32149,20 +32242,20 @@ ${(()=>{ const r = milestoneRows(p,T,lang,'extra',rptDate); return r.length ? `<
 <p class="caption">${rptEsc(T.s31t)}</p>
 ${rptTable([T.task, T.subcon, T.machinery, T.people, T.entry, T.exit_],
   (v.previsita.equipos||[]).filter(e=>e.subcontratista||e.maquinaria||e.numPersonas)
-  .map(e=>[e.nombre, e.subcontratista||'', e.maquinaria||'', String(e.numPersonas||''), e.ingresoObra||'', e.salidaObra||''])
+  .map(e=>[nmL(e.nombre,lang), e.subcontratista||'', e.maquinaria||'', String(e.numPersonas||''), e.ingresoObra||'', e.salidaObra||''])
 )}
 ${(v.envisita.equipos||[]).filter(e=>e.numPersonas||e.ratio||e.comentarios).length ? `
 <p class="caption">${isEN?'Observed workforce and output rates during the visit:':'Personal y rendimiento observados durante la visita:'}</p>
 ${rptTable([T.task, T.people, T.ratio, T.comments],
   (v.envisita.equipos||[]).filter(e=>e.numPersonas||e.ratio||e.comentarios)
-  .map(e=>[e.nombre, String(e.numPersonas||''), e.ratio||'', e.comentarios||''])
+  .map(e=>[nmL(e.nombre,lang), String(e.numPersonas||''), locNum(e.ratio,lang), e.comentarios||''])
 )}` : ''}
 
 <h3>${rptEsc(T.s32)}</h3>
 <p class="caption">${rptEsc(T.s32t)}</p>
 ${rptTable([T.activity, T.pctPurch, T.pctDeliv, T.delivDate, T.comments],
   (v.previsita.compras||[]).map(r=>[
-    r.nombre,
+    nmL(r.nombre,lang),
     pctText(r.comprasPct, lang),
     pctText(r.entregaPct, lang),
     deliveryDateText(v, r.id, lang, rptDate),
@@ -32200,7 +32293,7 @@ ${(()=>{
   const fotos = (v.envisita&&v.envisita.fotos)||[];
   const blocks = fotos.map(f=>{
     const imgs = (f.imagenes||[]).map(photoSrc).filter(Boolean);
-    return imgs.length ? `<h4>${rptEsc(f.nombre)}</h4><div style="display:flex;flex-wrap:wrap">${imgs.map(src=>`<img src="${src}" style="width:48%;margin:1%">`).join('')}</div>` : '';
+    return imgs.length ? `<h4>${rptEsc(nmL(f.nombre,lang))}</h4><div style="display:flex;flex-wrap:wrap">${imgs.map(src=>`<img src="${src}" style="width:48%;margin:1%">`).join('')}</div>` : '';
   }).filter(Boolean);
   return blocks.length ? blocks.join('')
     : `<p><span class="placeholder">[${isEN?'Add photos via the app during the visit':'Añadir fotos desde la app durante la visita'}]</span></p>`;
@@ -32330,7 +32423,7 @@ async function generateDocx(rd){
   const constrComments = getConstrComments(v);
 
   const constrRows = (rows, commentArr, kind) => rows.filter(r=>rowVisible(p,kind,r.id)).map(r => [
-    r.nombre, dateWithReal(r.inicioContractual, r.inicioReal, rD, lang), dateWithReal(r.finalContractual, r.finalReal, rD, lang),
+    nmL(r.nombre,lang), dateWithReal(r.inicioContractual, r.inicioReal, rD, lang), dateWithReal(r.finalContractual, r.finalReal, rD, lang),
     rP(r.pctContractual), rP(r.pctActual), comText(commentArr, r.id)
   ]);
   const evacRowsDoc = constrRows(v.previsita.evacuacion||[], constrComments, 'evac');
@@ -32402,7 +32495,7 @@ async function generateDocx(rd){
   for(const cat of ((v.envisita && v.envisita.fotos) || [])){
     const srcs = (cat.imagenes||[]).map(photoSrc).filter(Boolean);
     if(!srcs.length) continue;
-    photoChildren.push(mkH4(cat.nombre));
+    photoChildren.push(mkH4(nmL(cat.nombre,lang)));
     for(const src of srcs){
       try{
         const im = await imgToJpegBytes(src, 1000);
@@ -32424,22 +32517,19 @@ async function generateDocx(rd){
     mkPara(introText),
 
     mkH2(T.s2),
-    mkH3(T.s2t1),
-    mkTable([T.param, T.value],[
-      [T.status, p.estado||'—'], [T.location, p.localizacion||'—'],
-      [T.peakPow, p.potenciaPico||'—'], [T.nomPow, p.potenciaNominal||'—'],
-      [T.poi, p.capacidadPOI||'—'],
-    ]),
-    mkPara(''),
-    mkH3(T.s2t2),
-    mkTable([T.param, T.value],[
-      [T.modMfr, (p.modulos||{}).fabricante||'—'], [T.modModel, (p.modulos||{}).modelo||'—'],
-      [T.modQty, String((p.modulos||{}).numModulos||'—')],
-      [T.invMfr, (p.inversores||{}).fabricante||'—'], [T.invModel, (p.inversores||{}).modelo||'—'],
-      [T.invQty, String((p.inversores||{}).numInversores||'—')],
-      [T.trackerMfr, (p.seguidor||{}).fabricante||'—'], [T.trackerType, (p.seguidor||{}).tipo||'—'],
-    ]),
-    mkPara(''),
+    ...(()=>{
+      const pls = plantList(p, lang), multi = pls.length>1;
+      const general = [[T.status, p.estado||'—'], [T.location, p.localizacion||'—']];
+      const pow = x => [[T.peakPow, locNum(x.potenciaPico,lang)||'—'], [T.nomPow, locNum(x.potenciaNominal,lang)||'—']];
+      const equip = x => [
+        [T.modMfr, (x.modulos||{}).fabricante||'—'], [T.modModel, (x.modulos||{}).modelo||'—'], [T.modQty, locNum((x.modulos||{}).numModulos,lang)||'—'],
+        [T.invMfr, (x.inversores||{}).fabricante||'—'], [T.invModel, (x.inversores||{}).modelo||'—'], [T.invQty, locNum((x.inversores||{}).numInversores,lang)||'—'],
+        [T.trackerMfr, (x.seguidor||{}).fabricante||'—'], [T.trackerType, (x.seguidor||{}).tipo||'—']];
+      if(!multi) return [mkH3(T.s2t1), mkTable([T.param,T.value],[...general,...pow(pls[0]),[T.poi,p.capacidadPOI||'—']]), mkPara(''),
+                         mkH3(T.s2t2), mkTable([T.param,T.value],equip(pls[0])), mkPara('')];
+      return [mkH3(T.s2t1), mkTable([T.param,T.value],[...general,[T.poi,p.capacidadPOI||'—']]), mkPara(''), mkH3(T.s2t2),
+              ...pls.flatMap(x=>[mkH4(x.nombre), mkTable([T.param,T.value],[...pow(x),...equip(x)]), mkPara('')])];
+    })(),
     ...msTable('epc', T.s2t3, [T.milestone, T.epcDate]),
     ...msTable('ice', T.s2t4, [T.milestone, T.iceDate]),
     ...msTable('extra', T.s2t5, [T.milestone, T.dateCol]),
@@ -32450,14 +32540,14 @@ async function generateDocx(rd){
     mkCaption(T.s31t),
     mkTable([T.task, T.subcon, T.machinery, T.people, T.entry, T.exit_],
       (v.previsita.equipos||[]).filter(e=>e.subcontratista||e.maquinaria||e.numPersonas)
-      .map(e=>[e.nombre, e.subcontratista||'', e.maquinaria||'', String(e.numPersonas||''), e.ingresoObra||'', e.salidaObra||''])
+      .map(e=>[nmL(e.nombre,lang), e.subcontratista||'', e.maquinaria||'', String(e.numPersonas||''), e.ingresoObra||'', e.salidaObra||''])
     ),
     mkPara(''),
     ...((v.envisita.equipos||[]).filter(e=>e.numPersonas||e.ratio||e.comentarios).length ? [
       mkCaption(isEN?'Observed workforce and output rates during the visit:':'Personal y rendimiento observados durante la visita:'),
       mkTable([T.task, T.people, T.ratio, T.comments],
         (v.envisita.equipos||[]).filter(e=>e.numPersonas||e.ratio||e.comentarios)
-        .map(e=>[e.nombre, String(e.numPersonas||''), e.ratio||'', e.comentarios||''])
+        .map(e=>[nmL(e.nombre,lang), String(e.numPersonas||''), locNum(e.ratio,lang), e.comentarios||''])
       ),
       mkPara(''),
     ] : []),
@@ -32465,7 +32555,7 @@ async function generateDocx(rd){
     mkH3(T.s32),
     mkCaption(T.s32t),
     mkTable([T.activity, T.pctPurch, T.pctDeliv, T.delivDate, T.comments],
-      (v.previsita.compras||[]).filter(r=>compraVisible(p,r.id)).map(r=>[r.nombre, rP(r.comprasPct), rP(r.entregaPct), deliveryDateText(v, r.id, lang, rD), comText(v.envisita.comentariosCompras, r.id)])
+      (v.previsita.compras||[]).filter(r=>compraVisible(p,r.id)).map(r=>[nmL(r.nombre,lang), rP(r.comprasPct), rP(r.entregaPct), deliveryDateText(v, r.id, lang, rD), comText(v.envisita.comentariosCompras, r.id)])
     ),
     mkPara(''),
 
