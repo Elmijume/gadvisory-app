@@ -1,4 +1,4 @@
-<title>G-Advisory Obra v3</title>
+<title>G-Advisory Obra v4</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="manifest" href="data:application/json,{}">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -895,7 +895,7 @@ img { max-width: 100%; }
   </button>
 </nav>
 
-<input type="file" id="photo-input" accept="image/*" multiple hidden>
+<input type="file" id="photo-input" accept="image/*,.heic,.heif" multiple hidden>
 
 <!-- Firebase SDK (compat v9) -->
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
@@ -31021,7 +31021,7 @@ async function flushSave(maxWaitMs=6000){
 }
 
 // Compresión de fotos: máx. 1280 px, JPEG 0.72 (≈100–250 KB por foto)
-function compressImage(file, maxDim=1280, quality=0.72){
+function _compressRaw(file, maxDim=1280, quality=0.72){
   return new Promise((resolve, reject)=>{
     const url = URL.createObjectURL(file);
     const img = new Image();
@@ -31037,6 +31037,35 @@ function compressImage(file, maxDim=1280, quality=0.72){
     img.onerror = ()=>{ URL.revokeObjectURL(url); reject(new Error('Imagen no válida')); };
     img.src = url;
   });
+}
+
+// HEIC/HEIF (fotos de iPhone copiadas a un PC): Chrome/Edge de escritorio no las abren.
+// Se convierten a JPEG con heic2any, cargada solo cuando hace falta.
+let _heicLib = null;
+function loadHeicLib(){
+  if(window.heic2any) return Promise.resolve(window.heic2any);
+  if(_heicLib) return _heicLib;
+  _heicLib = new Promise((res,rej)=>{
+    const sc = document.createElement('script');
+    sc.src = 'https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js';
+    sc.onload = ()=> window.heic2any ? res(window.heic2any) : rej(new Error('heic2any no disponible'));
+    sc.onerror = ()=>{ _heicLib=null; rej(new Error('No se pudo cargar el conversor HEIC (¿sin conexión?)')); };
+    document.head.appendChild(sc);
+  });
+  return _heicLib;
+}
+function isHeicFile(f){
+  return /hei[cf]/i.test(f.type||'') || /\.hei[cf]$/i.test(f.name||'');
+}
+async function compressImage(file, maxDim=1280, quality=0.72){
+  if(!isHeicFile(file)){
+    try{ return await _compressRaw(file, maxDim, quality); }
+    catch(e){ /* puede ser un HEIC sin extensión: se intenta convertir */ }
+  }
+  const conv = await loadHeicLib();
+  let out = await conv({blob:file, toType:'image/jpeg', quality:0.85});
+  if(Array.isArray(out)) out = out[0];
+  return _compressRaw(out, maxDim, quality);
 }
 
 // Para el .docx: reescala y convierte a JPEG; devuelve bytes y tamaño en px
@@ -31610,7 +31639,7 @@ document.getElementById('photo-input').addEventListener('change', async function
   this.value='';
   if(!files.length) return;
   toast(`Procesando ${files.length} foto${files.length>1?'s':''}…`);
-  let added = 0, failed = 0;
+  let added = 0, failed = 0, lastErr = null;
   for(const f of files){
     try{
       const dataUrl = await compressImage(f);
@@ -31619,11 +31648,11 @@ document.getElementById('photo-input').addEventListener('change', async function
       catch(e){ console.error('Foto aparte fallida, se incrusta', e); ref = dataUrl; } // último recurso
       currentVisit.envisita.fotos[target].imagenes.push(ref);
       added++;
-    }catch(e){ console.error(e); failed++; }
+    }catch(e){ console.error(e); failed++; lastErr=e; }
   }
   renderFotos();
   await saveVisit({silent:true});
-  toast(failed ? `⚠ ${added} foto(s) añadidas, ${failed} fallaron` : `📷 ${added} foto${added>1?'s':''} guardada${added>1?'s':''} ✓`);
+  toast(failed ? `⚠ ${added} foto(s) añadidas, ${failed} fallaron${lastErr&&lastErr.message?' — '+lastErr.message:''}` : `📷 ${added} foto${added>1?'s':''} guardada${added>1?'s':''} ✓`);
 });
 
 async function deletePhoto(ci,ii){
