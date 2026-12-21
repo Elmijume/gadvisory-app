@@ -31910,7 +31910,8 @@ async function importProjectFromJSON(input){
 // Números dentro de textos (potencias, nº de módulos, ratios): separador decimal y de miles según idioma del informe
 function locNum(val, lang){
   if(val==null || val==='') return '';
-  if(typeof val==='number' || /^\d{4,}$/.test(String(val))){ const L0=(lang||reportLang)==='en'?',':'.'; return String(val).replace(/\B(?=(\d{3})+(?!\d))/g, L0); }
+  if(typeof val==='number') val = String(val);
+  if(/^\d{4,}$/.test(String(val))){ const L0=(lang||reportLang)==='en'?',':'.'; return String(val).replace(/\B(?=(\d{3})+(?!\d))/g, L0); }
   const L = (lang||reportLang)==='en' ? {dec:'.',th:','} : {dec:',',th:'.'};
   return String(val).replace(/\d+(?:[.,]\d+)+/g, tok=>{
     const seps = tok.match(/[.,]/g), last = Math.max(tok.lastIndexOf('.'), tok.lastIndexOf(','));
